@@ -1,11 +1,24 @@
 # EspressoN64
 
-Can a Nintendo 64 run on the Sipeed Tang Console 138K, built with open tools?
-A feasibility study so far: there is no console here yet. GPL-3.0-or-later.
+A Nintendo 64 for the Sipeed Tang Console 138K, built with open tools. It boots a
+cartridge and runs its program, which can print over USB; there is no picture, sound
+or controller yet, and it runs at about half speed, the CPU at a third.
+GPL-3.0-or-later, but for the parts `THIRD_PARTY.md` names; an FPGA image holds
+GPL-3.0-only code.
 
 It starts from [MiSTer's N64 core](https://github.com/MiSTer-devel/N64_MiSTer)
 (GPL-3.0), of which `rtl/` holds the units changed here.
 
+- `fpga/n64/` is the console's image. After `measure/setup.sh`, `build.sh` makes the
+  netlist (`LEAVE_OUT=rdp`, for now) and `pnr.sh NETLIST OUT SEED...` places and
+  routes it; `fpga/sta.py OUT/sN/sta.json` is the timing, which nextpnr's own does not
+  cover whole. `ddr3_only.sh` builds its DDR3 alone, which says how it trained:
+  `tools/ddr3_line.py`.
+- `tools/run_test.py --rom CART.z64 FILE.core TEXT` loads both through EspressoTang
+  (whose `tools/core_file.py` makes the `.core`) and keeps what the cartridge prints.
+- `rtl/gowin/` joins MiSTer's console to the board, `rtl/ddr3/` is the DDR3 controller,
+  `boot/` the boot ROM and a small cartridge, `sim/` the simulations: `sys_build.sh`
+  makes the board's system, `build.sh` MiSTer's console alone.
 - `fpga/dsp_test/` tests the FPGA's multipliers: `build.sh [SEED]`, then
   `tools/run_test.py FILE.core TEXT` loads it through EspressoTang, and
   `tools/dsp_line.py < TEXT` judges what it said.
@@ -19,6 +32,13 @@ EspressoTang's tools. Packing multipliers needs the change to
 its chips share.
 
 ## Found
+
+On the board: [nemu64-test](https://github.com/thelemmy/nemu64-test) starts 618 of its
+tests, prints the same 89 failure lines as the simulation as far as that
+went, and stops at "Privilege: kernel->user via ERET and trap return".
+
+Size of the image without the RDP: 67% of the slots. Clocks: the console on 30 MHz, the
+DDR3 at 312.5 MHz, as the clock network carries three clocks.
 
 Multipliers: 102 of them on 128 of the 298 sites were right in 4,785,156 rounds
 on the board (seed 1), and as late as Gowin's model says.

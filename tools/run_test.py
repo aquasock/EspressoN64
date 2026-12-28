@@ -2,15 +2,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run a test core on the board and keep what it says.
 
-    tools/run_test.py [--seconds N] <file.core> <text file>
+    tools/run_test.py [--seconds N] [--rom ROM.z64] [--start TEXT] <file.core> <text file>
 
 The board must be on the PC's USB with EspressoOS at its prompt and be in the
 PC's network: it fetches the file itself, to /sd/cores, and `core` loads it. The
 core in the FPGA's flash is not touched, and comes back in the end by itself
-(`reload` over USB), and the file is deleted.
+(`reload` over USB), and the file is deleted. With --rom the core is asked to run
+that cartridge (rtl/gowin/n64_sys.v), and the time starts when it does; a line of
+its counters is asked for every five seconds and at the end.
 """
 import argparse
 import os
+import struct
 import subprocess
 import sys
 import time
@@ -33,22 +36,43 @@ def prompt(ser):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seconds", type=float, default=6)
+    parser.add_argument("--rom")
+    parser.add_argument("--start", default="N64", help="what starts the time without --rom")
     parser.add_argument("core")
     parser.add_argument("text")
     args = parser.parse_args()
+    rom = b""
+    if args.rom:
+        with open(args.rom, "rb") as source:
+            rom = source.read()
+        assert rom[:4] == bytes.fromhex("80371240"), "not a .z64"
+        rom += bytes(-len(rom) % 8)
+        rom = b"N64R" + struct.pack("<II", len(rom), sum(rom)) + rom
     name = "/sd/cores/" + os.path.basename(args.core)
     with open(args.core, "rb") as source:
         data = source.read()
+    start = b"N64 rom ok" if rom else args.start.encode()
     with one_wire.open_port(timeout=0.02) as ser:
         sh = prompt(ser)
         over_ssh.send(sh, BOARD, data, name)
         ser.write(f"core {name}\r".encode())
-        said, end = b"", time.monotonic() + 40
+        said, ask, end = b"", 0, time.monotonic() + 40
         while time.monotonic() < end:
             part = ser.read(65536)
-            if part and b"N64" not in said and b"N64" in said + part:
+            if part and start not in said and start in said + part:
                 end = time.monotonic() + args.seconds
+                ask = time.monotonic() + 5
             said += part
+            if rom and b"N64 ready" in said:
+                begun = time.monotonic()
+                ser.write_timeout = 60
+                ser.write(rom)
+                print(f"cartridge sent in {time.monotonic() - begun:.1f} s")
+                rom = b""
+                end = time.monotonic() + 10
+            if args.rom and start in said and time.monotonic() > min(ask, end - 0.3):
+                ser.write(b"?")
+                ask = time.monotonic() + 5
     with open(args.text, "wb") as out:
         out.write(said)
     print(f"\n{len(said)} bytes kept")

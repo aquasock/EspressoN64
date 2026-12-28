@@ -1,0 +1,8 @@
+`verilator_config
+public_flat_rd -module "memorymux_Barch" -var "mem_request"
+public_flat_rd -module "memorymux_Barch" -var "mem_rnw"
+public_flat_rd -module "memorymux_Barch" -var "mem_address"
+public_flat_rd -module "memorymux_Barch" -var "mem_datawrite"
+public_flat_rd -module "memorymux_Barch" -var "mem_dataread"
+public_flat_rd -module "memorymux_Barch" -var "mem_done"
+public_flat_rd -module "memorymux_Barch" -var "mem_size"

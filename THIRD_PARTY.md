@@ -1,0 +1,12 @@
+# Third-party parts
+
+| Part | From | Licence |
+| --- | --- | --- |
+| `rtl/*.vhd`, changed for this FPGA, and what `measure/setup.sh` fetches | [N64_MiSTer](https://github.com/MiSTer-devel/N64_MiSTer) by Robert Peip, at the commit in `measure/upstream` | GPL-3.0 |
+| `rtl/ddr3/`, `fpga/n64/ddr3_boundary_check.py`, and the DDR3's pins, clocks and pads in `fpga/n64/top.v` and `top.cst` | [EspressoTang](https://github.com/aquasock/EspressoTang) at `e2d8907`, from [TinyVCMI](https://github.com/aquasock/TinyVCMI) | GPL-3.0-only |
+
+In `rtl/ddr3/`, `wr_core.v`, `ctrl_glue.v` and `ddr3_ctl.v` are changed; the changes name
+EspressoN64.
+
+Used but not in this repository: [nemu64-test](https://github.com/thelemmy/nemu64-test)
+(MIT), whose cartridge starts with libdragon's IPL3, and the toolchain.
