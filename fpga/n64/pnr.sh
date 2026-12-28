@@ -4,7 +4,7 @@
 # as EspressoTang's fpga/core/build.sh does. Needs TinyVCMI beside this repository.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); vcmi=${TINYVCMI:-$here/../../../TinyVCMI}; vcmi=$(cd "$vcmi" && pwd)
-export PYTHONDONTWRITEBYTECODE=1; source "$vcmi/tools/openflow_env.sh"
+export PYTHONDONTWRITEBYTECODE=1; source "$vcmi/tools/openflow_env.sh"; export PLACE_DIR=$here
 json=$(realpath "$1"); out=$(realpath -m "$2"); shift 2
 one() {
     local s=$1 d=$out/s$1; mkdir -p "$d"

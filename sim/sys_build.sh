@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# sim/sys_build.sh: build/sys/sys_sim, from build/sys/n64top.v (elab.sh with USE2X=0 SIMU=1) and rtl/gowin.
+# sim/sys_build.sh: sys_sim in build/sys or DIR, from the n64top.v there (elab.sh with USE2X=0 SIMU=1) and rtl/gowin.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$here/..; source "$root/tools/env.sh"; export PATH=$OSS_CAD_SUITE/bin:$PATH
-mkdir -p "$root/build/sys"; cd "$root/build/sys"; cp ../pif.hex .
+d=${DIR:-$root/build/sys}; mkdir -p "$d"; cd "$d"; cp "$root/build/pif.hex" .
 cat > pub.vlt <<'V'
 `verilator_config
 public_flat_rw -module "n64_sys" -var "ls"

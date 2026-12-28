@@ -12,7 +12,9 @@ It starts from [MiSTer's N64 core](https://github.com/MiSTer-devel/N64_MiSTer)
 - `fpga/n64/` is the console's image. After `measure/setup.sh`, `build.sh` makes the
   netlist (`LEAVE_OUT=rdp`, for now) and `pnr.sh NETLIST OUT SEED...` places and
   routes it; `fpga/sta.py OUT/sN/sta.json` is the timing, which nextpnr's own does not
-  cover whole. `ddr3_only.sh` builds its DDR3 alone, which says how it trained:
+  cover whole. `place.py` keeps the DDR3's logic where an image that works has it;
+  after a change to that logic, `LOCK=0` places it afresh and `ddr3_lock.py` keeps the
+  places of an image that passed on the board. `ddr3_only.sh` builds its DDR3 alone, which says how it trained:
   `tools/ddr3_line.py`.
 - `tools/run_test.py --rom CART.z64 FILE.core TEXT` loads both through EspressoTang
   (whose `tools/core_file.py` makes the `.core`) and keeps what the cartridge prints.
@@ -27,15 +29,19 @@ It starts from [MiSTer's N64 core](https://github.com/MiSTer-devel/N64_MiSTer)
   checks that the changed units do what the originals do.
 
 The toolchain is Tang-Build's, beside this repository, with TinyVCMI's and
-EspressoTang's tools. Packing multipliers needs the change to
-`apycula/gowin_pack.py` that puts the GW5A's multiplier methods in the class all
-its chips share.
+EspressoTang's tools. Packing multipliers needs
+[Apicula](https://github.com/aquasock/apicula/tree/epic/gw5ast138c) from `4128ace` on.
 
 ## Found
 
 On the board: [nemu64-test](https://github.com/thelemmy/nemu64-test) starts 618 of its
-tests, prints the same 89 failure lines as the simulation as far as that
-went, and stops at "Privilege: kernel->user via ERET and trap return".
+tests and prints the same 89 failure lines as the simulation as far as that went. The
+next, "Privilege: kernel->user via ERET and trap return", stops MiSTer's CPU, which takes
+an exception handler for user code; `rtl/cpu_cop0.vhd` mends that. Of the tests from there
+on it now stops at the 28th, "Reserved integer/COP0 encodings raise RI".
+
+Six of six images with the DDR3's logic locked in place pass its memory test; without the
+lock one of three did.
 
 Size of the image without the RDP: 67% of the slots. Clocks: the console on 30 MHz, the
 DDR3 at 312.5 MHz, as the clock network carries three clocks.

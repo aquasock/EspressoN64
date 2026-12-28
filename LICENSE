@@ -13,10 +13,8 @@ PARTICULAR PURPOSE.  See the GNU General Public License for more details.
 You should have received a copy of the GNU General Public License along with
 this program.  If not, see <https://www.gnu.org/licenses/>.
 
-Upstream EspressoOS, from which this project is forked, is distributed under
-the MIT License by Jorge Gaspar Beltre Rivera; that notice is preserved in
-THIRD_PARTY.md together with the notices of every other third-party component
-in this tree.
+The parts of this tree that come from other projects, and their licences, are
+listed in THIRD_PARTY.md.
 
 ---
 
