@@ -19,7 +19,7 @@ import re
 import sys
 
 TICK = 1000 / 900                                       # the console's PLL
-CLOCKS = {"clk1x": (30 * TICK, "n64"), "clk93": (20 * TICK, "n64"), "clk2x": (15 * TICK, "n64"),
+CLOCKS = {"clk1x": (40.741, "n64"), "clk93": (20 * TICK, "n64"), "clk2x": (15 * TICK, "n64"),
           "clkvid": (36 * TICK, "vid"), "pclk": (12.8, "ddr"), "sys_clk": (20.0, "sys")}
 LUT = {"I0": .686, "I1": .712, "I2": .578, "I3": .464}
 MUX = {"I0": .336, "I1": .336, "S0": .131}

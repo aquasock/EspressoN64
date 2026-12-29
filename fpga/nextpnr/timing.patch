@@ -1,0 +1,33 @@
+--- a/himbaechel/uarch/gowin/gowin_arch_gen.py
++++ b/himbaechel/uarch/gowin/gowin_arch_gen.py
+@@ -2479,6 +2479,16 @@
+                 mux8.add_comb_arc("I0", "O", group_to_timingvalue(arc["m0_ofx0"]))
+                 mux8.add_comb_arc("I1", "O", group_to_timingvalue(arc["m1_ofx1"]))
+                 mux8.add_comb_arc("S0", "O", group_to_timingvalue(arc["fx_ofx1"]))
++                # the unregistered multiplier: Gowin's own 4.54 ns from a
++                # factor to the product, 1.0 ns along the cascade
++                dsp = tmg.add_cell_variant(speed, "MULTALU27X18")
++                full, casc = TimingValue(2000, 4540), TimingValue(500, 1000)
++                outs = [f"DOUT{i}" for i in range(48)] + [f"CASO{i}" for i in range(48)]
++                for o in outs:
++                    for i in [f"A{i}" for i in range(27)] + [f"B{i}" for i in range(18)]:
++                        dsp.add_comb_arc(i, o, full)
++                    for i in range(48):
++                        dsp.add_comb_arc(f"CASI{i}", o, casc)
+             elif group == "alu":
+                 alu = tmg.add_cell_variant(speed, "ALU")
+                 alu.add_comb_arc("I0", "SUM", group_to_timingvalue(arc["a_f"]))
+@@ -2559,11 +2569,11 @@
+                 for dp_type in ("DP", "DPX9", "DPB", "DPX9B"):
+                     dp = tmg.add_cell_variant(speed, dp_type)
+                     add_bram_bus_output(dp, "CLKA", "DOA", 36 if dp_type.startswith("DPX9") else 32, "clka_doa_bypass")
+-                    add_bram_bus_output(dp, "CLKB", "DO", 36 if dp_type.startswith("DPX9") else 32, "clkb_dob_bypass")
++                    add_bram_bus_output(dp, "CLKB", "DOB", 36 if dp_type.startswith("DPX9") else 32, "clkb_dob_bypass")
+                     add_bram_bus_input(dp, "CLKA", "DIA", 36 if dp_type.startswith("DPX9") else 32, "clka_dia")
+                     add_bram_bus_input(dp, "CLKB", "DIB", 36 if dp_type.startswith("DPX9") else 32, "clkb_dib")
+                     add_bram_bus_input(dp, "CLKA", "ADA", 14, "clka_ada")
+-                    add_bram_bus_input(sp, "CLKB", "ADB", 14, "clkb_adb")
++                    add_bram_bus_input(dp, "CLKB", "ADB", 14, "clkb_adb")
+ 
+                     add_bram_bus_input(dp, "CLKA", "BLKSELA", 3, "clka_blksel")
+                     add_bram_bus_input(dp, "CLKB", "BLKSELB", 3, "clkb_blksel")

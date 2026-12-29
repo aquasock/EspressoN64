@@ -1,0 +1,167 @@
+--- a/himbaechel/arch.cc
++++ b/himbaechel/arch.cc
+@@ -1,3 +1,8 @@
++#include <sys/stat.h>
++#include <sys/wait.h>
++#include <unistd.h>
++#include <cstdlib>
++#include <fstream>
+ /*
+  *  nextpnr -- Next Generation Place and Route
+  *
+@@ -290,6 +295,26 @@
+ 
+ bool Arch::route()
+ {
++    // R2_FILE holds "NAME value" lines for the environment. Each routing is a child process; when one fails, this one
++    // keeps the placement and tries again as soon as the file is new. "quit 1" ends it.
++    if (getenv("R2_FILE")) {
++        const char *file = getenv("R2_FILE");
++        struct timespec seen = {0, 0};
++        for (int n = 1;; n++) {
++            struct stat st;
++            while (stat(file, &st) != 0 || (st.st_mtim.tv_sec == seen.tv_sec && st.st_mtim.tv_nsec == seen.tv_nsec)) sleep(2);
++            seen = st.st_mtim;
++            sleep(1);
++            std::ifstream in(file); std::string k, v;
++            for (auto x : {"R2_GROW", "R2_COOL", "R2_STOP", "R2_MARGIN", "R2_INIT", "R2_HIST", "R2_MULT", "R2_EST"}) unsetenv(x);
++            while (in >> k >> v) { if (k == "quit") _exit(4); setenv(k.c_str(), v.c_str(), 1); }
++            log_info("routing attempt %d\n", n); log_flush(); fflush(nullptr);
++            pid_t pid = fork();
++            if (pid == 0) break;
++            int status = 1; waitpid(pid, &status, 0);
++            if (WIFEXITED(status) && WEXITSTATUS(status) == 0) _exit(0);
++        }
++    }
+     set_fast_pip_delays(true);
+     uarch->preRoute();
+     std::string router = str_or_default(settings, id("router"), defaultRouter);
+@@ -302,6 +327,8 @@
+     } else if (router == "router2") {
+         router2(getCtx(), Router2Cfg(getCtx()));
+         result = true;
++        if (settings.count(id("router2/handOver")))
++            result = router1(getCtx(), Router1Cfg(getCtx()));
+     } else {
+         log_error("Himbächel architecture does not support router '%s'\n", router.c_str());
+     }
+--- a/common/kernel/command.cc
++++ b/common/kernel/command.cc
+@@ -393,6 +393,7 @@
+     general.add_options()("router2-tmg-ripup",
+                           "enable experimental timing-driven ripup in router (deprecated; use --tmg-ripup instead)");
+ 
++    general.add_options()("router2-hand-over", "leave what router2 cannot settle to router1");
+     general.add_options()("router2-alt-weights", "use alternate router2 weights");
+ 
+     general.add_options()("report", po::value<std::string>(),
+@@ -520,6 +521,8 @@
+     if (vm.count("parallel-refine"))
+         ctx->settings[ctx->id("placerHeap/parallelRefine")] = true;
+ 
++    if (vm.count("router2-hand-over"))
++        ctx->settings[ctx->id("router2/handOver")] = true;
+     if (vm.count("router2-heatmap"))
+         ctx->settings[ctx->id("router2/heatmap")] = vm["router2-heatmap"].as<std::string>();
+     if (vm.count("tmg-ripup") || vm.count("router2-tmg-ripup"))
+--- a/common/route/router2.cc
++++ b/common/route/router2.cc
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ /*
+  *  nextpnr -- Next Generation Place and Route
+  *
+@@ -1715,6 +1716,8 @@
+         else
+             timing_driven_ripup = false;
+         log_info("Running main router loop...\n");
++        int best_overuse = std::numeric_limits<int>::max(), best_iter = 0;
++        bool handed_over = false;
+         if (timing_driven)
+             tmg.run(true);
+         do {
+@@ -1768,7 +1771,7 @@
+             int tmgfail = 0;
+             if (timing_driven)
+                 tmg.run(false);
+-            if (timing_driven_ripup && iter < 1500) {
++            if (timing_driven_ripup && iter < (getenv("R2_TMG") ? atoi(getenv("R2_TMG")) : 1500)) {   // R2_TMG: rounds with late paths redone
+                 for (size_t i = 0; i < nets_by_udata.size(); i++) {
+                     NetInfo *ni = nets_by_udata.at(i);
+                     for (auto usr : ni->users.enumerate()) {
+@@ -1798,6 +1801,46 @@
+                 log_info("    iter=%d wires=%d overused=%d overuse=%d %sarchfail=%s\n", iter, total_wire_use,
+                          overused_wires, total_wire_overuse, resource_str.c_str(),
+                          (overused_wires > 0 || tmgfail > 0) ? "NA" : std::to_string(arch_fail).c_str());
++            // No better for some rounds and only little left: keep what does not collide, and leave the rest to router1
++            if (total_wire_overuse < best_overuse) {
++                best_overuse = total_wire_overuse;
++                best_iter = iter;
++            } else if (ctx->settings.count(ctx->id("router2/handOver")) && !failed_nets.empty() && iter >= 12 &&
++                       iter - best_iter >= 4 && total_wire_overuse < best_overuse * 1.1 && best_overuse < 20000) {
++                arch_fail = 0;
++                bind_and_check_all();
++                log_info("    handing over to router1: %d arcs not routed\n", arch_fail);
++                handed_over = true;
++                break;
++            }
++            {
++                // R2_GROW: from that round on, a net that still collides may go further each time
++                // R2_COOL: after so many rounds without a new best, the weight of a collision starts again and
++                // the history of all wires is halved. R2_STOP: rounds after which this attempt ends
++                // R2_DUMP: the file for a list of the wires that collide and their nets, new every ten rounds
++                if (getenv("R2_DUMP") && iter % 10 == 0) {
++                    std::ofstream out(getenv("R2_DUMP"));
++                    for (size_t n = 0; n < nets.size(); n++)
++                        for (auto &w : nets.at(n).wires) {
++                            auto &wd = wire_data(w.first);
++                            if (wd.curr_cong > 1)
++                                out << ctx->nameOfWire(w.first) << " " << ctx->getWireType(w.first).str(ctx) << " " << nets_by_udata.at(n)->name.str(ctx)
++                                    << " " << (w.second.first == PipId() ? "-" : ctx->nameOfPip(w.second.first)) << " " << nets_by_udata.at(n)->users.entries() << "\n";
++                        }
++                }
++                static int grow = getenv("R2_GROW") ? atoi(getenv("R2_GROW")) : 0, cool = getenv("R2_COOL") ? atoi(getenv("R2_COOL")) : 0,
++                           stop = getenv("R2_STOP") ? atoi(getenv("R2_STOP")) : 0, since = 0;
++                if (total_wire_overuse <= best_overuse) since = iter;
++                if (grow && iter >= grow)
++                    for (auto cn : failed_nets) ctx->expandBoundingBox(nets.at(cn).bb);
++                if (cool && iter - since >= cool) {
++                    since = iter;
++                    curr_cong_weight = cfg.init_curr_cong_weight;
++                    for (auto &w : flat_wires) w.hist_cong_cost = 1 + (w.hist_cong_cost - 1) / 2;
++                    log_info("    cooled\n");
++                }
++                if (stop && iter >= stop && !failed_nets.empty()) log_error("router2 gave up at round %d, best %d\n", iter, best_overuse);
++            }
+             ++iter;
+             if (curr_cong_weight < 1e9)
+                 curr_cong_weight += cfg.curr_cong_mult;
+@@ -1818,14 +1861,16 @@
+ 
+         // Check what we did was actually legal
+         ctx->check();
+-        ctx->checkRoutedDesign();
++        if (!handed_over)
++            ctx->checkRoutedDesign();
+ 
+         auto rend = std::chrono::high_resolution_clock::now();
+ 
+         log_info("Checksum: 0x%08x\n", ctx->checksum());
+         log_info("Router2 time %.02fs\n", std::chrono::duration<float>(rend - rstart).count());
+ 
+-        timing_analysis(ctx, true /* slack_histogram */, true /* print_fmax */, true /* print_path */,
++        if (!handed_over)
++            timing_analysis(ctx, true /* slack_histogram */, true /* print_fmax */, true /* print_path */,
+                         true /* warn_on_failure */, true /* update_results */);
+ 
+         lock.unlock();
+@@ -1859,6 +1904,9 @@
+         curr_cong_mult = ctx->setting<float>("router2/currCongWeightMult", 2.0f);
+         estimate_weight = ctx->setting<float>("router2/estimateWeight", 1.25f);
+     }
++    auto env = [](const char *n, float &v) { if (getenv(n)) v = atof(getenv(n)); };
++    if (getenv("R2_MARGIN")) bb_margin_x = bb_margin_y = atoi(getenv("R2_MARGIN"));
++    env("R2_INIT", init_curr_cong_weight); env("R2_HIST", hist_cong_weight); env("R2_MULT", curr_cong_mult); env("R2_EST", estimate_weight);
+     perf_profile = ctx->setting<bool>("router2/perfProfile", false);
+     if (ctx->settings.count(ctx->id("router2/heatmap")))
+         heatmap = ctx->settings.at(ctx->id("router2/heatmap")).as_string();

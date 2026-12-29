@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The N64 on the Tang Console 138K. The DDR3's pins, clocks and controller are
 // EspressoTang e2d8907's (fpga/core/rtl/top.v, from TinyVCMI); the console is
-// n64_sys.v, all of it on one clock of 30 MHz (elab.sh with USE2X=0), as the clock
+// n64_sys.v, all of it on one clock of 24.5 MHz (elab.sh with USE2X=0), as the clock
 // network has room for three and the others are the DDR3's and the pin's. That is
-// 48% of the console's speed, and 32% of its CPU's.
+// 39% of the console's speed, and 26% of its CPU's; it is also a picture's pixel
+// clock (n64_hdmi.v).
 `default_nettype none
 // NO_N64 leaves the console out: the DDR3 alone, saying how its training went.
 `ifndef MDIV
@@ -14,6 +15,8 @@ module top (
     input wire sys_clk,
     input wire uart_rx,
     output wire uart_tx,
+    output wire tmds_clk_p, output wire tmds_clk_n,
+    output wire [2:0] tmds_d_p, output wire [2:0] tmds_d_n,
     inout wire [31:0] ddr_dq,
     inout wire ddr_dqs0_p, inout wire ddr_dqs0_n,
     inout wire ddr_dqs1_p, inout wire ddr_dqs1_n,
@@ -73,11 +76,12 @@ module top (
         .LOCK(pll_lock), .CLKOUT0(mclk));
     // the console's clock, by a name the SDC finds
     (* keep *) wire clk1x;
+    (* keep *) wire clk5;                       // the HDMI pins' five times that
     wire n64_lock;
     PLL #(
-        .FCLKIN("50"), .IDIV_SEL(1), .FBDIV_SEL(1), .MDIV_SEL(18),
-        .ODIV0_SEL(30),
-        .CLKOUT0_EN("TRUE")
+        .FCLKIN("50"), .IDIV_SEL(1), .FBDIV_SEL(1), .MDIV_SEL(27),
+        .ODIV0_SEL(55), .ODIV1_SEL(11),
+        .CLKOUT0_EN("TRUE"), .CLKOUT1_EN("TRUE")
     ) n64_pll (
         .CLKIN(sys_clk), .CLKFB(1'b0), .RESET(1'b0), .PLLPWD(1'b0),
         .RESET_I(1'b0), .RESET_O(1'b0),
@@ -87,10 +91,10 @@ module top (
         .DT0(4'b0), .DT1(4'b0), .DT2(4'b0), .DT3(4'b0),
         .ICPSEL(6'b0), .LPFRES(3'b0), .LPFCAP(2'b0),
         .PSSEL(3'b0), .PSDIR(1'b0), .PSPULSE(1'b0),
-        .ENCLK0(1'b1), .ENCLK1(1'b0), .ENCLK2(1'b0), .ENCLK3(1'b0),
+        .ENCLK0(1'b1), .ENCLK1(1'b1), .ENCLK2(1'b0), .ENCLK3(1'b0),
         .ENCLK4(1'b0), .ENCLK5(1'b0), .ENCLK6(1'b0),
         .SSCPOL(1'b0), .SSCON(1'b0), .SSCMDSEL(7'b0), .SSCMDSEL_FRAC(3'b0),
-        .LOCK(n64_lock), .CLKOUT0(clk1x));
+        .LOCK(n64_lock), .CLKOUT0(clk1x), .CLKOUT1(clk5));
     wire core_rx, core_tx, n64_tx, cpu_run, x_rst;
     wire x_valid, x_ready, x_we, x_rvalid;
     wire [24:0] x_addr;
@@ -1182,12 +1186,16 @@ module top (
     always @(posedge sys_clk) up <= {up[0], cpu_run && n64_lock};
     assign muls_bad = 8'd0;
     assign {glue_cmd, glue_tog} = {ext_cmd, ext_tog};
+    wire hblank, vblank, vce;
+    wire [23:0] rgb;
     n64_sys n64 (
         .clk1x(clk1x), .clk93(clk1x), .clk2x(clk1x), .clkvid(clk1x), .sys_clk(sys_clk), .up(up[1]),
         .rx(uart_rx), .tx(n64_tx), .pclk(pclk), .prst(x_rst),
         .x_valid(x_valid), .x_ready(x_ready), .x_we(x_we), .x_addr(x_addr), .x_wdata(x_wdata), .x_wmask(x_wmask),
         .x_rvalid(x_rvalid), .x_rdata(x_rdata),
-        .hsync(), .vsync(), .hblank(), .vblank(), .vce(), .rgb(), .left(), .right());
+        .hsync(), .vsync(), .hblank(hblank), .vblank(vblank), .vce(vce), .rgb(rgb), .left(), .right());
+    n64_hdmi hdmi (.clk(clk1x), .clk5(clk5), .hblank(hblank), .vblank(vblank), .ce(vce), .rgb(rgb),
+        .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n), .tmds_d_p(tmds_d_p), .tmds_d_n(tmds_d_n));
 `endif
 endmodule
 module bnd_ff #(parameter [0:0] INIT = 1'b0) (input wire CLK, input wire D, output wire Q);

@@ -17,6 +17,7 @@
 typedef unsigned char u8; typedef unsigned u32; typedef unsigned long long u64;
 static std::vector<u8> ram(16 << 20), sd(128 << 20);    // RDRAM; MiSTer's SDRAM: ROM at 16 MiB, saves, 9th bits
 static u32 isv[256];
+static int fields = 0;
 int main(int argc, char** argv) {
     auto* t = new Vn64top;
     if (argc < 3) return fprintf(stderr, "n64_sim ROM.z64 PIF.hex\n"), 2;
@@ -108,7 +109,13 @@ int main(int argc, char** argv) {
                 u8* p = &pic[(py * 1024 + px) * 3]; p[0] = t->video_r; p[1] = t->video_g; p[2] = t->video_b; px++; maxx = std::max(maxx, px);
             }
             if (t->video_hblank && !hb) { if (px) { py++; maxy = std::max(maxy, py); } px = 0; }
-            if (t->video_vblank && !vb) { if (maxy > 100) { shot = pic; sw = maxx; sh = maxy; } py = maxx = maxy = 0; }
+            if (t->video_vblank && !vb) { if (maxy > 100) {
+                shot = pic; sw = maxx; sh = maxy;
+                if (++fields % 15 == 0) {               // a look at a long run, FILE.fNNNN
+                    char n[16]; snprintf(n, sizeof n, ".f%04d", fields); FILE* o = fopen((std::string(ppm) + n).c_str(), "wb");
+                    fprintf(o, "P6 %d %d 255\n", sw, sh); for (int y = 0; y < sh; y++) fwrite(&shot[y * 1024 * 3], 3, sw, o); fclose(o);
+                }
+            } py = maxx = maxy = 0; }
             hb = t->video_hblank; vb = t->video_vblank;
         }
         t->clk1x = t->clk93 = t->clk2x = t->clkvid = 0;

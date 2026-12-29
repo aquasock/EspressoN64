@@ -1,0 +1,6 @@
+create_clock -name clk50 -period 18.8 [get_ports {sys_clk}]
+create_clock -name mclk -period 3.200 [get_nets {mclk}]
+create_clock -name pclk -period 12.800 [get_nets {pclk}]
+create_clock -name clk1x -period 39.2 [get_nets {clk1x}]
+create_clock -name clk5 -period 8.148 [get_nets {clk5}]
+create_clock -name sysn -period 18.8 [get_nets {n64.sys_clk}]

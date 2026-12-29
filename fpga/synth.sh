@@ -25,7 +25,13 @@ map() {     # NAME ABC,WIDTH: from NAME.il to NAME.net.il; pads only with the re
         select $m; write_rtlil -selected $1.net.il; select -clear; tee -q -o $1.stat stat" >"$1.err" 2>&1 || { echo "$1 failed"; grep ERROR "$1.err" "$1.log" | head -3; return 1; }
 }
 set_=; while read -r m p; do [[ -z $m ]] || for q in $p; do set_+="chparam -set ${q/=/ } $m; "; done; done <<<"${SET:-}"
-yosys -ql all.log -p "read_rtlil $il; $lib; read_verilog -defer -sv $root/rtl/gowin/altera.v; ${EXTRA:+read_verilog -sv $EXTRA;} $set_ hierarchy -check -top $top; proc; opt_clean; write_rtlil all.il" >all.err 2>&1 || { grep -h ERROR all.err; exit 1; }
+yosys -ql all.log -p "read_rtlil $il; $lib; read_verilog -defer -sv $root/rtl/gowin/altera.v; ${EXTRA:+read_verilog -sv $EXTRA;} $set_ hierarchy -check -top $top; proc; opt_clean; write_rtlil whole.il" >all.err 2>&1 || { grep -h ERROR all.err; exit 1; }
+# what is constant or unused at a unit's edge, before the units are cut apart. opt_hier stops at
+# a port joined to nothing, and opt_clean at a start value on a wire that no flip-flop drives any more.
+# KEEP names modules to leave as they are
+sed -i -E '/^ +connect \\[^ ]+ \{ \}$/d' whole.il
+yosys -ql hier.log -p "read_rtlil whole.il; select -set c * ${KEEP:-} %D; opt_hier @c; opt_expr @c; opt_hier @c; opt_expr @c; opt_hier @c
+    select -set q t:\$*ff* t:\$*latch* %u %co1:+[Q]; tee -q -o noinit.txt select -list a:init @c %i @q %d; setattr -unset init a:init @c %i @q %d; opt_clean @c; write_rtlil all.il" >hier.err 2>&1 || { grep -h ERROR hier.err; exit 1; }
 unit=() how=() real=()
 for u in "$@"; do
     h=${ABC:--W 500},4; [[ $u == *=* ]] && h=${u#*=}; u=${u%%=*}

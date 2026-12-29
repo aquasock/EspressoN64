@@ -7,7 +7,9 @@
 // byte first, and its bytes. "N64 rom ok" starts it, "N64 rom bad" waits again.
 // What the program prints to the debug window at 13FF0000 then goes out; a "?"
 // asks for a line of counters: "N64ST", RDRAM reads and writes, cartridge
-// reads, fields of picture and the last RDRAM byte read from, 32 bits each.
+// reads, fields of picture and the last RDRAM byte read from, 32 bits each. "J" and
+// four bytes are the first controller: A B Z start and the cross up down left right,
+// high bit first; 0 0 L R and C up down left right; the stick's x and y, signed.
 `default_nettype none
 module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     input  wire         clk1x, clk93, clk2x, clkvid, sys_clk,
@@ -51,10 +53,14 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     reg  [24:0] quiet = 25'd0;
     reg  [1:0]  say = 2'd0;                             // 1 ready, 2 ok, 3 bad
     reg         ask = 1'b0;
+    reg  [2:0]  jn = 3'd0;
+    reg  [31:0] jsh = 32'd0, pad_l = 32'd0;
+    reg         pad_t = 1'b0;
     always @(posedge sys_clk) begin
         say <= 2'd0;
         ask <= 1'b0;
         quiet <= quiet + 1'b1;
+        if (ls != L_RUN) jn <= 3'd0;
         if (!up) begin ls <= L_WAIT; quiet <= 25'd0; end
         else case (ls)
             L_WAIT: begin
@@ -82,7 +88,13 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
                 say <= sum == want ? 2'd2 : 2'd3;
                 ls <= sum == want ? L_RUN : L_WAIT;
             end
-            L_RUN: if (rgot && rbyte == "?") ask <= 1'b1;
+            L_RUN: if (rgot) begin
+                if (jn != 3'd0) begin
+                    jn <= jn - 1'b1; jsh <= {jsh[23:0], rbyte};
+                    if (jn == 3'd1) begin pad_l <= {jsh[23:0], rbyte}; pad_t <= !pad_t; end
+                end else if (rbyte == "J") jn <= 3'd4;
+                else if (rbyte == "?") ask <= 1'b1;
+            end
             default: ls <= L_WAIT;
         endcase
     end
@@ -94,6 +106,10 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         load_we <= w_s[1] != w_was;
         run_2 <= {run_2[0], ls == L_RUN};
     end
+
+    (* async_reg = "true" *) reg [2:0] pad_s = 3'd0;
+    reg  [31:0] pad = 32'd0;                            // held long before pad_t says so
+    always @(posedge clk1x) begin pad_s <= {pad_s[1:0], pad_t}; if (pad_s[2] != pad_s[1]) pad <= pad_l; end
 
     // ---- the PIF's ROM, written into the console before it starts
     reg  [31:0] pif [0:511];
@@ -123,12 +139,12 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     n64top n64 (
         .clk1x(clk1x), .clk93(clk93), .clk2x(clk2x), .clkvid(clkvid), .reset(rst1), .softreset(1'b0), .pause(1'b0),
         .errorCodesOn(1'b0), .fpscountOn(1'b0), .REGION(2'd0), .FIXEDBLANKS(1'b1), .CROPVERTICAL(2'd0),
-        .VI_BILINEAROFF(1'b0), .VI_DEBLUR(1'b0), .VI_GAMMAOFF(1'b0), .VI_DEDITHEROFF(1'b0), .VI_DEDITHERFORCE(1'b0),
-        .VI_AAOFF(1'b0), .VI_DIVOTOFF(1'b0), .VI_NOISEOFF(1'b0), .VI_7BITPERCOLOR(1'b0), .VI_DIRECTFBMODE(1'b0),
+        .VI_BILINEAROFF(1'b1), .VI_DEBLUR(1'b0), .VI_GAMMAOFF(1'b0), .VI_DEDITHEROFF(1'b1), .VI_DEDITHERFORCE(1'b0),
+        .VI_AAOFF(1'b1), .VI_DIVOTOFF(1'b1), .VI_NOISEOFF(1'b0), .VI_7BITPERCOLOR(1'b0), .VI_DIRECTFBMODE(1'b0),
         .CICTYPE(4'd0), .RAMSIZE8(1'b1), .FASTRAM(1'b0), .FASTROM(1'b0), .INSTRCACHEON(1'b1), .DATACACHEON(1'b1),
         .DATACACHESLOW(4'd0), .DATACACHEFORCEWEB(1'b0), .DATACACHETLBON(1'b1), .RANDOMMISS(4'd0),
-        .DISABLE_BOOTCOUNT(1'b0), .DISABLE_DTLBMINI(1'b0), .DDR3SLOW(4'd0), .DISABLEFILTER(1'b0), .DISABLEDITHER(1'b0),
-        .DISABLELOD(1'b0), .write9(1'b1), .read9(1'b1), .wait9(1'b1), .writeZ(1'b1), .readZ(1'b1),
+        .DISABLE_BOOTCOUNT(1'b0), .DISABLE_DTLBMINI(1'b0), .DDR3SLOW(4'd0), .DISABLEFILTER(1'b0), .DISABLEDITHER(1'b1),
+        .DISABLELOD(1'b1), .write9(1'b1), .read9(1'b1), .wait9(1'b1), .writeZ(1'b1), .readZ(1'b1),
         .increaseSSHeaderCount(1'b0), .save_state(1'b0), .load_state(1'b0), .savestate_number(2'd0),
         .pifrom_wraddress(pif_a), .pifrom_wrdata(pif_q), .pifrom_wren(pif_we),
         .ddr3_BUSY(dd_busy), .ddr3_DOUT(dd_out), .ddr3_DOUT_READY(dd_ready), .ddr3_BURSTCNT(dd_n), .ddr3_ADDR(dd_a),
@@ -139,9 +155,10 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         .sdram_reqprocessed(sd_did), .sdram_done(sd_done), .sdram_dataRead(sd_r),
         .isv_addr(isv_a), .isv_write(isv_we), .isv_dataWrite(isv_w), .isv_dataRead(isv_q),
         .PADTYPE0(3'd0), .PADTYPE1(3'd1), .PADTYPE2(3'd1), .PADTYPE3(3'd1), .MOUSETYPE(3'd0), .PADDPADSWAP(1'b0),
-        .pad_A(4'd0), .pad_B(4'd0), .pad_Z(4'd0), .pad_START(4'd0), .pad_DPAD_UP(4'd0), .pad_DPAD_DOWN(4'd0),
-        .pad_DPAD_LEFT(4'd0), .pad_DPAD_RIGHT(4'd0), .pad_L(4'd0), .pad_R(4'd0), .pad_C_UP(4'd0), .pad_C_DOWN(4'd0),
-        .pad_C_LEFT(4'd0), .pad_C_RIGHT(4'd0), .pad_0_analog_h(8'd0), .pad_0_analog_v(8'd0), .pad_1_analog_h(8'd0),
+        .pad_A({3'd0, pad[31]}), .pad_B({3'd0, pad[30]}), .pad_Z({3'd0, pad[29]}), .pad_START({3'd0, pad[28]}),
+        .pad_DPAD_UP({3'd0, pad[27]}), .pad_DPAD_DOWN({3'd0, pad[26]}), .pad_DPAD_LEFT({3'd0, pad[25]}), .pad_DPAD_RIGHT({3'd0, pad[24]}),
+        .pad_L({3'd0, pad[21]}), .pad_R({3'd0, pad[20]}), .pad_C_UP({3'd0, pad[19]}), .pad_C_DOWN({3'd0, pad[18]}),
+        .pad_C_LEFT({3'd0, pad[17]}), .pad_C_RIGHT({3'd0, pad[16]}), .pad_0_analog_h(pad[15:8]), .pad_0_analog_v(pad[7:0]), .pad_1_analog_h(8'd0),
         .pad_1_analog_v(8'd0), .pad_2_analog_h(8'd0), .pad_2_analog_v(8'd0), .pad_3_analog_h(8'd0), .pad_3_analog_v(8'd0),
         .MouseEvent(1'b0), .MouseLeft(1'b0), .MouseRight(1'b0), .MouseMiddle(1'b0), .MouseX(9'd0), .MouseY(9'd0),
         .KeyboardPS2Key(11'd0), .PIFCOMPARE(1'b0), .toPad_readySNAC(1'b0), .toPIF_timeoutSNAC(1'b0),
