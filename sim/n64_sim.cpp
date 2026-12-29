@@ -19,6 +19,7 @@ static std::vector<u8> ram(16 << 20), sd(128 << 20);    // RDRAM; MiSTer's SDRAM
 static u32 isv[256];
 static int fields = 0;
 int main(int argc, char** argv) {
+    Verilated::commandArgs(argc, argv);
     auto* t = new Vn64top;
     if (argc < 3) return fprintf(stderr, "n64_sim ROM.z64 PIF.hex\n"), 2;
     FILE* f = fopen(argv[1], "rb"); if (!f) return perror(argv[1]), 2;
@@ -41,8 +42,9 @@ int main(int argc, char** argv) {
 
     std::deque<std::pair<u64, u64>> rd;                 // DDR3 reads: when, data
     u64 n2 = 0, n1 = 0, tick = 0;
-    // SDRAM: one request in, one out, as sdram.sv's latencies at 62.5 MHz
-    bool sreq = false, srnw = false; u32 sadr = 0, sdat = 0; u8 sbe = 0; int sgo = 0; std::deque<std::pair<u64, u32>> sq; bool sdone_w = false;
+    // SDRAM: one request at a time, as sdram.sv at 62.5 MHz: a read is answered before the next request is taken,
+    // which SDRamMux.vhd counts on in its bursts
+    bool sreq = false, srnw = false; u32 sadr = 0, sdat = 0; u8 sbe = 0; int sgo = 0; u64 sfree = 0; std::deque<std::pair<u64, u32>> sq; bool sdone_w = false;
     std::vector<u8> pic; int px = 0, py = 0, maxx = 0, maxy = 0; bool hb = false, vb = false; std::vector<u8> shot; int sw = 0, sh = 0;
     pic.resize(1024 * 1024 * 3);
     bool stop = false; auto* r = t->rootp;
@@ -79,17 +81,17 @@ int main(int argc, char** argv) {
         }
         if (e1) {
             n1++;
-            if (n1 <= 2048 && n1 > 4) { t->pifrom_wren = 1; t->pifrom_wraddress = n1 & 2047; u32 k = n1 & 511; t->pifrom_wrdata = k < pif.size() ? pif[k] : 0; }
+            if (n1 <= 2052 && n1 > 4) { t->pifrom_wren = 1; t->pifrom_wraddress = n1 & 2047; u32 k = n1 & 511; t->pifrom_wrdata = k < pif.size() ? pif[k] : 0; }
             else t->pifrom_wren = 0;
             if (n1 == 2060) t->reset = 0;
             t->sdram_done = 0; t->sdram_reqprocessed = 0;
             if (SE) { sreq = true; srnw = SR; sadr = SA; sdat = SD; sbe = SB; }
-            if (sreq && ++sgo == 2) {
-                sgo = 0; sreq = false;
+            if (sreq && ++sgo >= 2 && n1 >= sfree) {
+                sgo = 0; sreq = false; sfree = n1 + 5;
                 if (srnw) {
                     u32 v = 0; memcpy(&v, &sd[sadr & ~1u], 4);
                     if (sadr >= (16u << 20) + ((size + 3) & ~3u)) v = 0;
-                    sq.push_back({n1 + 5, v}); t->sdram_reqprocessed = 1;
+                    sq.push_back({n1 + 4, v}); t->sdram_reqprocessed = 1;
                 } else { for (int i = 0; i < 4; i++) if (sbe >> i & 1) sd[(sadr & ~1u) + i] = sdat >> 8 * i; sdone_w = true; }
             } else if (sdone_w) { t->sdram_done = 1; sdone_w = false; }
             if (!sq.empty() && sq.front().first <= n1) { t->sdram_done = 1; t->sdram_dataRead = sq.front().second; sq.pop_front(); }

@@ -226,7 +226,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     endcase
     // shifts: turned right by the amount in two halves, then masked
     wire [5:0]  amt0 = x_sv ? {x_s64 && fa[5], fa[4:0]} : x_sa;
-    wire [63:0] sv = x_s64 ? fb : {fb[31:0], fb[31:0]};
+    wire [63:0] sv = x_s64 || x_shk == 2'd3 ? fb : {fb[31:0], fb[31:0]};      // SRA brings in bits 32 and up, whatever they are, as the N64 does
     // ------------------------------------------------ M1
     reg  [63:0] m1_a, m1_b, m1_v; reg [5:0] m1_amt; reg [1:0] m1_shk; reg m1_s64; reg [31:0] m1_ma, m1_pt; reg m1_ptk, m1_cb, m1_jr, m1_lk; reg [2:0] m1_cc;
     reg  [1:0]  m1_mz; reg m1_mu, m1_mq;
@@ -273,7 +273,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     wire [5:0]  turn = left ? -m1_amt : m1_amt;
     wire [127:0] t0 = {m1_v, m1_v} >> {turn[5:0]};
     // the mask: which bits came round
-    wire [63:0] mk = left ? ~64'd0 << m1_amt : (m1_s64 ? ~64'd0 : 64'h00000000ffffffff) >> m1_amt;
+    wire [63:0] mk = left ? ~64'd0 << m1_amt : (m1_s64 || m1_shk == 2'd3 ? ~64'd0 : 64'h00000000ffffffff) >> m1_amt;
     wire        sg = m1_shk == 2'd3 && (m1_s64 ? m1_v[63] : m1_v[31]);
     wire [63:0] s1 = (t0[63:0] & mk) | ({64{sg}} & ~mk);
     wire [63:0] shr = m1_s64 ? s1 : {{32{s1[31]}}, s1[31:0]};

@@ -64,6 +64,9 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   floating point, multiplier, divider or system registers.
 - `study/cpu/`: the full CPU with floating point: `check.sh` runs random programs on it and on an
   interpreter and compares every register write and the memories, `speed.sh SEED...` routes it alone.
+  `boot.sh` puts it into the simulated console in the place of MiSTer's, through `bridge.v`
+  and `cpu_tang.vhd`: `build/cpu_boot/n64_sim ROM.z64 build/pif.hex --ppm FILE` then runs a
+  cartridge, about six minutes for a second of the game, and keeps pictures of it.
 - `study/ddr3/latency.sh` measures how long a read waits in the DDR3 controller.
 - `study/console/build.sh SEED...` builds the console without its RSP and with the CPU on
   a clock of its own, from MiSTer's CPU and RDP cut into shorter steps. It is for timing

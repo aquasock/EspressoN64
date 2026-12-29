@@ -52,8 +52,8 @@ static bool step(St&s){                                                         
     auto trap=[&](bool c){ if(c) throw Exc{13,0,false,false,0}; };
     u64 e=a+im; u32 o=e&3, q=e&7;
     if(op==0) switch(fn){
-        case 0: w(r,sx((u32)b<<sa)); break; case 2: w(r,sx((u32)b>>sa)); break; case 3: w(r,sx((int)b>>sa)); break;
-        case 4: w(r,sx((u32)b<<(a&31))); break; case 6: w(r,sx((u32)b>>(a&31))); break; case 7: w(r,sx((int)b>>(a&31))); break;
+        case 0: w(r,sx((u32)b<<sa)); break; case 2: w(r,sx((u32)b>>sa)); break; case 3: w(r,sx((s64)b>>sa)); break;
+        case 4: w(r,sx((u32)b<<(a&31))); break; case 6: w(r,sx((u32)b>>(a&31))); break; case 7: w(r,sx((s64)b>>(a&31))); break;
         case 8: n2=a; s.br=nds=true; break; case 9: w(r,sx(pc+8)); n2=a; s.br=nds=true; break;
         case 12: throw Exc{8,0,false,false,0}; case 13: throw Exc{9,0,false,false,0}; case 15: break;
         case 0x10: w(r,HI); break; case 0x11: HI=a; break; case 0x12: w(r,LO); break; case 0x13: LO=a; break;
@@ -181,7 +181,7 @@ int main(int c,char**v){
         subs(sub); for(size_t k=0;k<P.size();k++) wr(M,k*4,4,P[k]);
         P.clear(); subs(0); for(size_t k=0;k<P.size();k++){ wr(M,0x170000+k*4,4,P[k]); wr(M,0x130000+k*4,4,P[k]); wr(X,0x6000+k*4,4,P[k]); }       // (0x04030000 is mapped to 0x130000); no pointer reaches any of them
         P.clear(); E(I(15,0,9,0x5000)); E(MTC(9,12)); E(I(15,0,9,0x8000)); E(I(13,9,9,0x400)); E(S(9,0,0,0,8)); E(0); for(size_t k=0;k<P.size();k++) wr(X,k*4,4,P[k]);
-        N=M; Y=X; memset(R,0,sizeof R); memset(C,0,sizeof C); memset(T,0,sizeof T); for(int j=0;j<32;j++) T[j].hi=1ull<<62; HI=LO=latch=0; C[12]=0x70400004; C[11]=0xffffffff; C[15]=0xb22; C[16]=0x7006e460; pc=0xbfc00000; npc=pc+4; annul=ll=ds=false; memset(F,0,sizeof F); fcsr=0; for(auto&q:fw) q.clear();
+        N=M; Y=X; memset(R,0,sizeof R); memset(C,0,sizeof C); memset(T,0,sizeof T); for(int j=0;j<32;j++) T[j].hi=1ull<<62; HI=LO=latch=0; C[12]=0x70400004; C[11]=0xffffffff; C[15]=0xb22; C[16]=0x7006e463; pc=0xbfc00000; npc=pc+4; annul=ll=ds=false; memset(F,0,sizeof F); fcsr=0; for(auto&q:fw) q.clear();
         t=new Vcpu; t->rst=1; t->clk=0; struct Q{ long first; unsigned char d[32]; }; std::deque<Q> q; std::deque<std::pair<long,u32>> qi; long cyc=0, slow=0; std::map<u32,long> due; std::deque<long> ios; St last{}; bool have=false; long cnt=0;
         auto tick=[&]{ t->clk=1; t->eval(); t->clk=0; t->eval(); cyc++; };
         for(int k=0;k<4;k++) tick(); t->rst=0; long idle=0; bool done=false; auto*r=t->rootp;

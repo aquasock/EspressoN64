@@ -33,7 +33,7 @@ module sys (
     end
     // ------------------------------------------------ the RAM
     (* ram_style = "block", no_rw_check *) reg [63:0] cr [0:127];
-    initial begin for (k = 0; k < 128; k = k + 1) cr[k] = 64'd0; for (k = 32; k < 64; k = k + 1) cr[k] = 64'h4000000000000000; cr[15] = 64'hb22; cr[16] = 64'h7006e460; end   // region 1 is nobody's
+    initial begin for (k = 0; k < 128; k = k + 1) cr[k] = 64'd0; for (k = 32; k < 64; k = k + 1) cr[k] = 64'h4000000000000000; cr[15] = 64'hb22; cr[16] = 64'h7006e463; end   // region 1 is nobody's
     reg  [6:0] ra, wa; reg we; reg [63:0] wd, q;
     always @(posedge clk) begin q <= cr[ra]; if (we) cr[wa] <= wd; end
     // ------------------------------------------------ steps
