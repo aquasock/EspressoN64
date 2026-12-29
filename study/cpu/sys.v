@@ -11,7 +11,7 @@ module sys (
     // the core's word from W: run again, and why
     input  wire rp_r, rp_x, rp_w, rp_o, rp_i, rp_st, rp_ds, input wire [4:0] rp_xc, input wire [1:0] rp_ce, input wire rp_dw, input wire [31:0] rp_pc, rp_va, input wire [28:0] rp_pa,
     input  wire c_v, c_sy, input wire [4:0] sy_op, sy_rd, input wire [63:0] sy_d, input wire [31:0] sy_a, input wire [28:12] sy_p, input wire kill, output reg busy,
-    output reg  hold, sj, output reg [31:0] sj_pc, output reg irq, output reg [1:0] mode, output reg b64, output wire [3:0] cu, output reg llbit,
+    output reg  hold, sj, output reg [31:0] sj_pc, output reg irq, output reg [1:0] mode, output reg b64, output wire fr, output wire [3:0] cu, output reg llbit,
     input  wire mf_v, mf_d, input wire [4:0] mf_rd, output reg mf_ok, output reg [63:0] mf_q,
     output reg  ut_i, ut_d, ut_clr, output wire [31:12] ut_va, output reg [28:12] ut_pa, output reg ut_c, ut_o, ut_w,
     output reg  ci_i, ci_d, output wire [13:4] ci_a, input wire ci_ok,
@@ -25,7 +25,7 @@ module sys (
     // ------------------------------------------------ registers
     reg [31:0] sr, count, compare; reg [4:0] xc; reg [1:0] ce; reg bd, ip7; reg [1:0] sw; reg [4:0] ipr; reg [7:0] asid; reg [5:0] rnd, wired, index; reg pf;
     wire       exl = sr[1], erl = sr[2];
-    assign     cu = sr[31:28];
+    assign     cu = sr[31:28], fr = sr[26];
     wire [31:0] cause = {bd, 1'b0, ce, 12'd0, ip7, ipr, sw, 1'b0, xc, 2'b00};
     always @(posedge clk) begin
         mode <= exl || erl ? 2'd0 : sr[4] ? 2'd2 : {1'b0, sr[3]}; b64 <= exl || erl || sr[4:3] == 2'd0 ? sr[7] : sr[4] ? sr[5] : sr[6];
@@ -57,7 +57,7 @@ module sys (
     wire        odd = m6[5] ? va[24] : m6[4] ? va[22] : m6[3] ? va[20] : m6[2] ? va[18] : m6[1] ? va[16] : m6[0] ? va[14] : va[12];
     wire [24:0] pg = odd ? q[49:25] : q[24:0];
     wire [11:0] pm = {{2{m6[5]}}, {2{m6[4]}}, {2{m6[3]}}, {2{m6[2]}}, {2{m6[1]}}, {2{m6[0]}}};
-    wire [19:0] fr = {pg[24:17], (pg[16:5] & ~pm) | (va[23:12] & pm)};
+    wire [19:0] pf_ = {pg[24:17], (pg[16:5] & ~pm) | (va[23:12] & pm)};
     // what a register keeps of a value
     reg  [63:0] mk;
     always @* case (rd)
@@ -78,7 +78,7 @@ module sys (
             n <= 6'd0; busy <= 1'b0;
             if (c_sy) begin
                 busy <= 1'b1; rd <= sy_rd; op <= sy_op; v <= sy_op[0] ? sy_d : {{32{sy_d[31]}}, sy_d[31:0]}; va <= sy_a; sp <= sy_p;
-                s <= sy_op[4] ? LL : sy_op[3] ? CA : sy_op[2] ? MT : sy_rd == 5'd1 ? TR : sy_rd[4:3] == 2'd3 ? ERET : sy_rd[3] ? PRE : TW;
+                s <= sy_op[1] ? END : sy_op[4] ? LL : sy_op[3] ? CA : sy_op[2] ? MT : sy_rd == 5'd1 ? TR : sy_rd[4:3] == 2'd3 ? ERET : sy_rd[3] ? PRE : TW;
                 ra <= sy_op[4:2] == 3'd0 && sy_rd == 5'd1 ? {2'd1, index[4:0]} : sy_rd[4:3] == 2'd3 ? (erl ? 7'd30 : 7'd14) : 7'd10;
             end else if (mf_v && !mf_ok && !kill) begin s <= MF; rd <= mf_rd; ra <= {2'd0, mf_rd}; dw64 <= mf_d; end
         end
@@ -101,7 +101,7 @@ module sys (
             end
         end
         PAGE: if (n == 6'd2) begin
-            ut_pa <= fr[16:0]; ut_c <= pg[4:2] == 3'd2; ut_o <= fr[19:11] != 9'd0; ut_w <= pg[1];
+            ut_pa <= pf_[16:0]; ut_c <= pg[4:2] == 3'd2; ut_o <= pf_[19:11] != 9'd0; ut_w <= pg[1];
             n <= 6'd0; refill <= 1'b0; cop <= 2'd0;
             if (!pg[0] || (isst && !pg[1])) begin s <= EXC; code <= !pg[0] ? (isst ? 5'd3 : 5'd2) : 5'd1; end
             else begin s <= END; ut_i <= isi; ut_d <= !isi; end

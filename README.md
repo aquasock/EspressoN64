@@ -62,7 +62,7 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   data, to see what this FPGA can do: `check.sh` runs random programs on it beside an
   interpreter and says what misses cost, `speed.sh SEED...` routes it alone. It has no
   floating point, multiplier, divider or system registers.
-- `study/cpu/`: the full CPU, floating point still to come: `check.sh` runs random programs on it and on an
+- `study/cpu/`: the full CPU with floating point: `check.sh` runs random programs on it and on an
   interpreter and compares every register write and the memories, `speed.sh SEED...` routes it alone.
 - `study/ddr3/latency.sh` measures how long a read waits in the DDR3 controller.
 - `study/console/build.sh SEED...` builds the console without its RSP and with the CPU on
@@ -72,6 +72,8 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   interpreter of [mupen64plus-core](https://github.com/mupen64plus/mupen64plus-core),
   with `prof_ins` called for each instruction and `prof_data` for each access;
   `sum.py` turns the counts into a share of a real CPU.
+- `study/profile/fp.c` counts a game's floating point the same way, and what waiting for its
+  results would cost.
 - `study/rdp/` is an RDP that reads up to eight lines of the framebuffer or of a texture ahead
   and keeps its ninth bits in an SDRAM chip of their own (`RDP_fetch.vhd`, `n64_nine.v`).
   The picture for the HDMI port is in the DDR3, three fields of it, with 16 lines on the chip

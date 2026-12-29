@@ -12,12 +12,14 @@
 #include <vector>
 #include <deque>
 #include <map>
+#include "fpu.h"
 typedef unsigned long long u64; typedef unsigned u32; typedef long long s64; typedef __int128 s128; typedef unsigned __int128 u128;
 static u64 seed=88172645463325252ull; static u32 rnd(){ u64&s=seed; s^=s<<13; s^=s>>7; s^=s<<17; return s>>16; }
 static const u32 MS=1<<21, XS=1<<16; typedef std::vector<unsigned char> V; static V M,N,X,Y;      // the interpreter's RDRAM and I/O are M and X, the CPU's N and Y
 static u64 rd(V&m,u32 a,int n){ u64 v=0; for(int i=0;i<n;i++) v=v<<8|m[(a+i)&(m.size()-1)]; return v; }
 static void wr(V&m,u32 a,int n,u64 v){ for(int i=n-1;i>=0;i--){ m[(a+i)&(m.size()-1)]=v; v>>=8; } }
 static u64 R[32], HI, LO, C[32], latch; static u32 pc, npc; static bool annul, ll, ds; static struct{ u64 hi; u32 mask; u32 lo[2]; bool g; } T[32];
+static u64 F[32]; static u32 fcsr; static std::deque<u64> fw[32]; static long nf, nfs;      // floating point: what its unit should write, in order
 static Vcpu* t; static u64 nx[32];
 struct Exc{ int code; int ce; bool refill; bool ad; u32 va; };
 static u32 xl(u32 va,bool w){
@@ -37,7 +39,7 @@ static void take(Exc e){
 }
 struct St{ u32 pc; int rd; u64 v; bool br; bool loose; };
 static const u64 mask0[32]={0x8000003f,0,0x3fffffff,0x3fffffff,0xffffffffff800000,0x01ffe000,0x3f,0,0,0xffffffff,0xc00000ffffffe0ff,0xffffffff,0xff57ffff,0x300,~0ull,0,0x0f00800f,0xffffffff,0xfffffffb,0xf,0xfffffffe00000000,0,0,0,0,0,0xff,0,0x0fffffc0,0,~0ull,0};
-static u32 cur_op;
+static u32 cur_op; static bool tell;
 static void fixds(){ if(annul){ annul=false; pc=npc; npc=pc+4; ds=false; } }
 static bool step(St&s){                                                          // false: it took an exception
     fixds(); s=St{pc,0,0,false,false}; u32 n2=npc+4; bool nds=false; bool nan=false;
@@ -85,9 +87,16 @@ static bool step(St&s){                                                         
         case 0x2a: { u32 p=chk(e,1); st(p,4-o,(u32)b>>(8*o)); break; } case 0x2e: { u32 p=chk(e,1); st(p-o,o+1,b); break; }
         case 0x2c: { u32 p=chk(e,1); st(p,8-q,b>>(8*q)); break; } case 0x2d: { u32 p=chk(e,1); st(p-q,q+1,b); break; }
         case 0x2f: break;
-        case 0x11: if(!(C[12]>>29&1)) throw Exc{11,1,false,false,0}; throw Exc{10,0,false,false,0};
+        case 0x11: { if(!(C[12]>>29&1)) throw Exc{11,1,false,false,0}; bool fr=C[12]>>26&1; int fs=fr?r:r&30, odd=!fr&&(r&1); if(rs>8&&rs<16) throw Exc{10,0,false,false,0};
+            switch(rs){ case 0: w(rt,sx(odd?F[fs]>>32:F[fs])); break; case 1: w(rt,F[fs]); break; case 2: w(rt,r==31?fcsr:r==0?0xa00:0); break;
+            case 4: F[fs]=odd?(F[fs]&0xffffffffull)|b<<32:(F[fs]&~0xffffffffull)|(u32)b; break; case 5: F[fs]=b; break;
+            case 6: if(r==31){ fcsr=b&0x0183ffff; if((fcsr>>12&0x20)||(fcsr>>12&31&fcsr>>7)) throw Exc{15,0,false,false,0}; } break; case 8: br((rt&1)==(fcsr>>23&1),rt&2); break;
+            default: { if(rs<18&&fn==6&&rs>=16){ F[sa]=F[fs]; break; } int x=0; u64 v=0; if(rs<16) x=fpu::FE; else v=fpu::run(fn,rs,F[fs],F[rt],fcsr&3,x); int en=fcsr>>7&31; nf++; if(!(fcsr>>24&1)||(en&7)) nfs++;
+                if((x&fpu::FU)&&(!(fcsr>>24&1)||(en&3))) x=fpu::FE; fcsr=(fcsr&~0x3f000)|x<<12; if(x&(en|32)) throw Exc{15,0,false,false,0}; fcsr|=x<<2;
+                if(fn>=48) fcsr=(fcsr&~(1u<<23))|(u32)v<<23; else { F[sa]=v; fw[sa].push_back(v); } } } break; }
         case 0x12: if(!(C[12]>>30&1)) throw Exc{11,2,false,false,0}; throw Exc{10,0,false,false,0};
-        case 0x31: case 0x35: case 0x39: case 0x3d: if(!(C[12]>>29&1)) throw Exc{11,1,false,false,0}; throw Exc{10,0,false,false,0};
+        case 0x31: case 0x35: case 0x39: case 0x3d: { if(!(C[12]>>29&1)) throw Exc{11,1,false,false,0}; bool fr=C[12]>>26&1; int ft=fr?rt:rt&30; bool odd=!fr&&(rt&1);
+            if(op==0x35) F[ft]=ld(e,8,8); else if(op==0x3d) st(chk(e,8),8,F[ft]); else if(op==0x39) st(chk(e,4),4,odd?F[ft]>>32:F[ft]); else { u32 v=ld(e,4,4); F[ft]=odd?(F[ft]&0xffffffffull)|(u64)v<<32:(F[ft]&~0xffffffffull)|v; } break; }
         case 0x10:
             if(i>>25&1){ int x=C[0]&31; auto put=[&](int x){ u32 k=(u32)C[5]>>14&0x555; k=(k|k<<1)<<13; T[x].mask=k; T[x].hi=C[10]&~(u64)k; T[x].g=C[2]&C[3]&1; T[x].lo[0]=C[2]&0x3fffffe; T[x].lo[1]=C[3]&0x3fffffe; };
                 if(fn==1){ C[10]=T[x].hi; C[5]=T[x].mask; C[2]=T[x].lo[0]|T[x].g; C[3]=T[x].lo[1]|T[x].g; }
@@ -100,7 +109,7 @@ static bool step(St&s){                                                         
         default: throw Exc{10,0,false,false,0};
     }
     pc=npc; npc=n2; ds=nds; annul=nan; if(nan) ds=false; return true;
-    } catch(Exc e){ take(e); return false; }
+    } catch(Exc e){ if(tell) printf("   exception %d at %x, op %08x f %016llx %016llx fcsr %x\n",e.code,pc,cur_op,F[cur_op>>11&31],F[cur_op>>16&31],fcsr); take(e); return false; }
 }
 static std::vector<u32> P;
 static void E(u32 x){ P.push_back(x); } static u32 I(int op,int s,int t,int im){ return (u32)op<<26|s<<21|t<<16|(im&0xffff); } static u32 S(int s,int t,int d,int sa,int fn){ return (u32)(s<<21|t<<16|d<<11|sa<<6|fn); }
@@ -120,21 +129,33 @@ static void handlers(){
 }
 int main(int c,char**v){
     int runs=c>1?atoi(v[1]):20, len=(getenv("LEN")?atoi(getenv("LEN")):3000)+0x100, LAT=30; long dbg=getenv("DBG")?atol(getenv("DBG")):0, N0=0,cy=0,mis=0; if(c>2) seed^=strtoull(v[2],0,10)*0x9e3779b97f4a7c15ull; for(int k=0;k<9;k++) rnd();
-    const char* only=getenv("KINDS"); int kinds=only?strtol(only,0,0):0xffff;         // 1 mul/div 2 overflow and traps 4 unaligned 8 LL/SC, CACHE 16 system registers 32 mapped 64 uncached 128 I/O 256 interrupts 512 odd addresses
+    const char* only=getenv("KINDS"); int kinds=only?strtol(only,0,0):0xffff;         // 1 mul/div 2 overflow and traps 4 unaligned 8 LL/SC, CACHE 16 system registers 32 mapped 64 uncached 128 I/O 256 interrupts 512 odd addresses 1024 floating point
+    if(fpu::self([]{ return (u64)rnd()<<32|rnd(); },300000)<0) return 1;
+    // numbers worth reckoning with: near one, of few bits, the edges, small integers
+    auto num=[&](bool D)->u64{ int z=rnd()%64; u64 m=(u64)rnd()<<32|rnd(); if(rnd()%3==0) m&=(u64)rnd()<<32|rnd(); if(rnd()%5==0) m=~0ull<<(rnd()%52); if(rnd()%5==0) m=~0ull>>(12+rnd()%50); if(rnd()%6==0) m=1ull<<(rnd()%52);
+        int b=D?1023:127, e=z<40?b-8+rnd()%16:z<56?b-60+rnd()%120:z<58?1+rnd()%30:z<60?2*b-rnd()%30:z==60?(rnd()%4?b:0):z==61?(rnd()%4?b:2*b+1):b+rnd()%56; if(z==62){ m=0; if(rnd()&1) e=0; else if(rnd()&1) e=2*b+1; } u64 s=rnd()&1;
+        return D?s<<63|(u64)e<<52|(m&0xfffffffffffffull):s<<31|(u64)e<<23|(m>>(rnd()&1?29:0)&0x7fffff); };
     for(int run=0;run<runs;run++){
-        M.assign(MS,0); for(auto&x:M) x=rnd(); X.assign(XS,0); for(auto&x:X) x=rnd(); handlers(); int sub=len+8, base=P.size();
-        E(I(15,0,9,0x5400|(kinds&256?0:0))); E(I(13,9,9,kinds&256?0xff01:0)); E(MTC(9,12)); for(int k=9;k<26;k++) E(I(15,0,k,rnd()));
+        M.assign(MS,0); for(auto&x:M) x=rnd(); X.assign(XS,0); for(auto&x:X) x=rnd(); bool fpx=(kinds&1024)&&rnd()%8, f32=rnd()%3; int fpc=fpx?rnd()%60:0; if(fpx) for(u32 a=0;a<MS;a+=8) if(rnd()%10<8){ int z=rnd()%8; u64 v=z<3?num(true):z<7?num(false)<<32|num(false):rnd()&1?(u64)(s64)(int)rnd()>>rnd()%32:(s64)((u64)rnd()<<32|rnd())>>(rnd()%60); wr(M,a,8,v); if(a<XS) wr(X,a,8,v); } handlers(); int sub=len+8, base=P.size();
+        E(I(15,0,9,fpx?(f32?0x7400:0x7000):0x5400)); if(fpx){ E(I(15,0,30,0x100)); E(I(13,30,30,(rnd()%4?0x800:0)|(rnd()%3?0:rnd()&3))); } E(I(13,9,9,kinds&256?0xff01:0)); E(MTC(9,12)); for(int k=9;k<26;k++) E(I(15,0,k,rnd()));
         int kd[8]; for(int k=1;k<8;k++){ int z=rnd()%8; if(z==1||z==2) z=kinds&32?z:0; if(z==3) z=kinds&64?3:0; if(z==4) z=kinds&128?4:0; if(z>4) z=0; kd[k]=z;
             u32 a=z==0?0x80080000+k*0x2000:z==3?0xa0180000+k*0x1000:z==4?0xa4000000+(rnd()&0x1000):(rnd()&0x1f000)|(z==2?1<<24:0)|(rnd()%6==0?1<<25:0)|(rnd()&1)<<26|(rnd()&1)<<27|(rnd()%4==0?0xc0000000u:0);
             E(I(15,0,k,a>>16)); E(I(13,k,k,(a&0xf000)|(rnd()&0xff8))); }
         for(int k=9;k<26;k++) if(k!=8) E(I(0x37,1+k%7,k,(rnd()&0x3f8)));
+        if(fpx){ E(0x44de0000|31<<11); for(int k=0;k<32;k++) E(I(0x35,1+k%7,k,(rnd()&0x3f8))); }
         E(I(9,0,8,14));  int top=P.size(); (void)base;
         auto reg=[&]{ return rnd()%5==0?(int)(rnd()%8==0?0:9+rnd()%17):9+rnd()%5; }; auto ptr=[&]{ return 1+(int)(rnd()%7); };
         auto offs=[&](int al){ int o=(rnd()%(rnd()%4?64:2048)); return (kinds&512)&&rnd()%60==0?o:o&-al; };
-        auto alu0=[&]()->u32{ static const int f[]={0,2,3,4,6,7,0x21,0x23,0x24,0x25,0x26,0x27,0x2a,0x2b,0x2d,0x2f,0x14,0x16,0x17,0x38,0x3a,0x3b,0x3c,0x3e,0x3f}; static const int o[]={9,10,11,12,13,14,15,0x19};
+        auto fr_=[&]{ return (int)(rnd()%8==0?rnd()&31:rnd()%4==0?rnd()%16*2:rnd()%5*2); };
+        auto fop=[&]()->u32{ int z=rnd()%64, D=rnd()%3==0; auto A=[&](int fm,int fn){ return 0x44000000u|fm<<21|fr_()<<16|fr_()<<11|fr_()<<6|fn; }; auto Q=[&](int rs,int t,int s){ return 0x44000000u|rs<<21|t<<16|s<<11; };
+            if(z<8) return I(0x31,ptr(),fr_(),offs(4)); if(z<12) return I(0x35,ptr(),fr_(),offs(8)); if(z<15) return I(0x39,ptr(),fr_(),offs(4)); if(z<17) return I(0x3d,ptr(),fr_(),offs(8));
+            if(z<23) return A(16+D,rnd()&1); if(z<28) return A(16+D,2); if(z<30) return A(16+D,3+rnd()%2); if(z<32) return A(16+D,5+rnd()%3); if(z<35) return A(16+D,8+rnd()%8); if(z<37) return A(16+D,36+rnd()%2); if(z<40) return A(16+D,33-D); if(z<43) return A(20+rnd()%2,32+rnd()%2);
+            if(z<47) return A(16+D,48+rnd()%16); if(z<50) return Q(4,reg(),fr_()); if(z<51) return Q(5,reg(),fr_()); if(z<54) return Q(0,reg(),fr_()); if(z<55) return Q(1,reg(),fr_()); if(z<57) return Q(2,reg(),rnd()%8?31:0); if(z<59) return Q(6,30,31);
+            if(z<60) return rnd()%12?Q(6,0,31):Q(6,reg(),31); if(z<61) return rnd()%6?A(16+D,6):rnd()&1?A(rnd()%4+16+(rnd()&1)*2,rnd()&63):Q(rnd()&1?3:7,reg(),fr_()); return A(16+D,rnd()%3); };
+        auto alu0=[&]()->u32{ if(fpx&&(int)(rnd()%100)<fpc) return fop(); static const int f[]={0,2,3,4,6,7,0x21,0x23,0x24,0x25,0x26,0x27,0x2a,0x2b,0x2d,0x2f,0x14,0x16,0x17,0x38,0x3a,0x3b,0x3c,0x3e,0x3f}; static const int o[]={9,10,11,12,13,14,15,0x19};
             if(rnd()%6==0){ int z=rnd()%12;
                 if(z<3&&(kinds&1)){ static const int m[]={0x10,0x12,0x10,0x12,0x11,0x13,0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f,0x18,0x1c}; int fn=m[rnd()%16]; return fn==0x10||fn==0x12?S(0,0,reg(),0,fn):S(reg(),reg(),0,0,fn); }
-                if(z<4&&(kinds&2)){ static const int m[]={0x20,0x22,0x2c,0x2e,0x20,0x22,0x2c,0x2e,0x30,0x31,0x32,0x33,0x34,0x36,12,13,1,0x28}; int fn=m[rnd()%18]; if(rnd()%4==0) return I(rnd()&1?8:0x18,reg(),reg(),rnd()); if(rnd()%6==0){ static const int q[]={8,9,10,11,12,14}; return I(1,reg(),q[rnd()%6],rnd()); } if(rnd()%20==0) return I(0x11+rnd()%2,8,reg(),rnd()); return S(reg(),reg(),reg(),0,fn); }
+                if(z<4&&(kinds&2)){ static const int m[]={0x20,0x22,0x2c,0x2e,0x20,0x22,0x2c,0x2e,0x30,0x31,0x32,0x33,0x34,0x36,12,13,1,0x28}; int fn=m[rnd()%18]; if(rnd()%4==0) return I(rnd()&1?8:0x18,reg(),reg(),rnd()); if(rnd()%6==0){ static const int q[]={8,9,10,11,12,14}; return I(1,reg(),q[rnd()%6],rnd()); } if(rnd()%20==0) return I(fpx?0x12:0x11+rnd()%2,8,reg(),rnd()); return S(reg(),reg(),reg(),0,fn); }
                 if(z<7&&(kinds&4)){ static const int m[]={0x22,0x26,0x1a,0x1b,0x2a,0x2e,0x2c,0x2d}; return I(m[rnd()%8],ptr(),reg(),rnd()%64); }
                 if(z<9&&(kinds&8)){ int k=rnd()%6; if(k<2) return I(k?0x34:0x30,ptr(),reg(),offs(8)); if(k<4) return I(k&1?0x3c:0x38,ptr(),reg(),offs(8)); static const int m[]={0,4,1,5,8,9,0xd,0x10,0x11,0x14,0x15,0x18,0x19}; return I(0x2f,ptr(),m[rnd()%13],offs(1)); }
                 if(z<11&&(kinds&16)){ static const int m[]={0,2,3,4,5,6,7,8,14,16,17,18,19,20,26,28,30,15,21,10,1,9,11,12,13}; int k=rnd()%9; if(k<5) return MFC(reg(),m[rnd()%25],rnd()&1); if(k<8){ int d=m[rnd()%17]; if(d==5||d==6||d==16) d=2; return rnd()%5?MTC(reg(),d,rnd()&1):MTC(rnd()%3?0:8,10); } return rnd()&1?0x42000008:0x42000001; }
@@ -146,7 +167,7 @@ int main(int c,char**v){
         auto alu=[&]{ return alu0(); }; auto alus=[&]{ u32 x; do x=alu0(); while(x==0x42000001||(x>>21==0x204&&(x>>11&31)==10)); return x; };
         while((int)P.size()<len){
             if(rnd()%7==0){ int k=rnd()%11, sk=1+rnd()%9; static const int b[]={4,5,6,7,20,21,22,23};
-                if(k<6){ int o=b[rnd()%8]; E(I(o,reg(),(o&3)>1?0:reg(),sk)); }
+                if(fpx&&rnd()%3==0) E(0x45000000|(rnd()&3)<<16|sk); else if(k<6){ int o=b[rnd()%8]; E(I(o,reg(),(o&3)>1?0:reg(),sk)); }
                 else if(k<7){ static const int q[]={0,1,2,3}; E(I(1,reg(),q[rnd()%4],sk)); }
                 else if(k<8) E(3u<<26|(sub+(rnd()%4)*16));
                 else if(k<9) E(2u<<26|(P.size()+1+sk));
@@ -160,7 +181,7 @@ int main(int c,char**v){
         subs(sub); for(size_t k=0;k<P.size();k++) wr(M,k*4,4,P[k]);
         P.clear(); subs(0); for(size_t k=0;k<P.size();k++){ wr(M,0x170000+k*4,4,P[k]); wr(M,0x130000+k*4,4,P[k]); wr(X,0x6000+k*4,4,P[k]); }       // (0x04030000 is mapped to 0x130000); no pointer reaches any of them
         P.clear(); E(I(15,0,9,0x5000)); E(MTC(9,12)); E(I(15,0,9,0x8000)); E(I(13,9,9,0x400)); E(S(9,0,0,0,8)); E(0); for(size_t k=0;k<P.size();k++) wr(X,k*4,4,P[k]);
-        N=M; Y=X; memset(R,0,sizeof R); memset(C,0,sizeof C); memset(T,0,sizeof T); for(int j=0;j<32;j++) T[j].hi=1ull<<62; HI=LO=latch=0; C[12]=0x70400004; C[11]=0xffffffff; C[15]=0xb22; C[16]=0x7006e460; pc=0xbfc00000; npc=pc+4; annul=ll=ds=false;
+        N=M; Y=X; memset(R,0,sizeof R); memset(C,0,sizeof C); memset(T,0,sizeof T); for(int j=0;j<32;j++) T[j].hi=1ull<<62; HI=LO=latch=0; C[12]=0x70400004; C[11]=0xffffffff; C[15]=0xb22; C[16]=0x7006e460; pc=0xbfc00000; npc=pc+4; annul=ll=ds=false; memset(F,0,sizeof F); fcsr=0; for(auto&q:fw) q.clear();
         t=new Vcpu; t->rst=1; t->clk=0; struct Q{ long first; unsigned char d[32]; }; std::deque<Q> q; std::deque<std::pair<long,u32>> qi; long cyc=0, slow=0; std::map<u32,long> due; std::deque<long> ios; St last{}; bool have=false; long cnt=0;
         auto tick=[&]{ t->clk=1; t->eval(); t->clk=0; t->eval(); cyc++; };
         for(int k=0;k<4;k++) tick(); t->rst=0; long idle=0; bool done=false; auto*r=t->rootp;
@@ -169,12 +190,14 @@ int main(int c,char**v){
             if(rnd()%20000==0) slow=cyc+rnd()%4000; t->c_r=cyc>=slow&&rnd()%8!=0; t->iv_v=rnd()%64==0; t->iv_a=rnd()%(1<<16); t->cnt=rnd()%3!=0; if((kinds&256)&&rnd()%1500==0) t->ip=1<<rnd()%5;
             t->io_r=rnd()%4!=0; t->io_rv=0; if(!qi.empty()&&qi.front().first<=cyc){ t->io_rv=1; t->io_q=qi.front().second; }
             t->eval(); if(t->m_v&&t->m_r) q.pop_front(); if(t->io_rv) qi.pop_front();
-            if(t->c_v&&t->c_r){ u32 a=t->c_a<<5; if(!t->c_we) { Q z; z.first=cyc+LAT+rnd()%8; for(int k=0;k<32;k++) z.d[k]=rd(N,a+k,1); q.push_back(z); } else { auto*p=(unsigned char*)&t->c_d; for(int k=0;k<32;k++) if(t->c_m>>(31-k)&1){ N[(a+k)&(MS-1)]=p[31-k]; due.erase((a+k)>>3); } } }
+            if(t->c_v&&t->c_r){ u32 a=t->c_a<<5; if(!t->c_we) { Q z; z.first=cyc+LAT+rnd()%8; for(int k=0;k<32;k++) z.d[k]=rd(N,a+k,1); q.push_back(z); } else { if(dbg&&cnt>=dbg) printf("   %ld: line %x written, %08x\n",cyc,a,t->c_m); auto*p=(unsigned char*)&t->c_d; for(int k=0;k<32;k++) if(t->c_m>>(31-k)&1){ N[(a+k)&(MS-1)]=p[31-k]; due.erase((a+k)>>3); } } }
             if(t->io_v&&t->io_r&&t->io_we&&!ios.empty()){     // what was stored before it is in the memory
                 for(auto&d:due) if(d.second<ios.front()){ printf("run %d after %ld: an I/O store before the one to %x\n",run,cnt,d.first<<3); return 1; }
                 if(!r->cpu__DOT__s__DOT__f2) ios.pop_front(); }
             if(t->io_v&&t->io_r){ u32 a=t->io_a<<2; if(t->io_we){ for(int k=0;k<4;k++) if(t->io_be>>(3-k)&1) Y[(a+k)&(XS-1)]=t->io_d>>(8*(3-k)); } else qi.push_back({cyc+3+rnd()%9,(u32)rd(Y,a,4)}); }
-            tick(); idle++; if(r->cpu__DOT__s_we) due.insert({(r->cpu__DOT__s_addr&0x7fffff)>>3,cyc}); if(r->cpu__DOT__s_io) ios.push_back(cyc); if(dbg&&cnt>=dbg){ auto*q=r; printf("%ld: M2 %d %08x im%d x%d ld%d st%d ext%d ok%d c%d o%d again%d ma %08x r %016llx dc.. | rp %d%d%d%d m%d pc %08x va %08x hold%d%d s%d | f%d%d o%d ext_v%d | D %d %08x ihit%d ub%d | s_we%d io%d %x | C %d %08x r%d %016llx\n",cyc,q->cpu__DOT__u__DOT__vm2,q->cpu__DOT__u__DOT__pcm2,q->cpu__DOT__u__DOT__m2_im,q->cpu__DOT__u__DOT__m2_x,q->cpu__DOT__u__DOT__m2_ld,q->cpu__DOT__u__DOT__m2_st,q->cpu__DOT__u__DOT__m2_ext,q->cpu__DOT__u__DOT__m2_ok,q->cpu__DOT__u__DOT__m2_c,q->cpu__DOT__u__DOT__m2_o,q->cpu__DOT__u__DOT__again,q->cpu__DOT__u__DOT__m2_ma,(u64)q->cpu__DOT__u__DOT__m2_r,q->cpu__DOT__rp_r,q->cpu__DOT__rp_x,q->cpu__DOT__rp_w,q->cpu__DOT__rp_o,q->cpu__DOT__u__DOT__rp_miss,q->cpu__DOT__rp_pc,q->cpu__DOT__rp_va,q->cpu__DOT__u__DOT__hold,q->cpu__DOT__shold,q->cpu__DOT__s__DOT__s,q->cpu__DOT__f_v,q->cpu__DOT__f_i,q->cpu__DOT__o_v,q->cpu__DOT__u__DOT__ext_v,q->cpu__DOT__u__DOT__vd,q->cpu__DOT__u__DOT__pcd,q->cpu__DOT__u__DOT__ihit,q->cpu__DOT__u__DOT__d_ub,q->cpu__DOT__s_we,q->cpu__DOT__s_io,q->cpu__DOT__s_addr,t->t_v,t->t_pc,t->t_we?t->t_rd:0,(u64)t->t_d); }
+            tick(); idle++;
+            auto fpw=[&]{ if(!r->cpu__DOT__u__DOT__f__DOT__u_we) return true; int d=r->cpu__DOT__u__DOT__f__DOT__u_rd; u64 v=r->cpu__DOT__u__DOT__f__DOT__u_d; if(fw[d].empty()||fw[d].front()!=v){ printf("run %d after %ld, clock %ld: f%d becomes %016llx, not %016llx (pc %x)\n",run,cnt,cyc,d,v,fw[d].empty()?0:fw[d].front(),pc); return false; } fw[d].pop_front(); return true; };
+            if(!fpw()) return 1; if(r->cpu__DOT__s_we) due.insert({(r->cpu__DOT__s_addr&0x7fffff)>>3,cyc}); if(r->cpu__DOT__s_io) ios.push_back(cyc); if(dbg&&cnt>=dbg){ auto*q=r; printf("%ld: M2 %d %08x im%d x%d ld%d st%d ext%d ok%d c%d o%d again%d ma %08x r %016llx dc.. | rp %d%d%d%d m%d pc %08x va %08x hold%d%d s%d | f%d%d o%d ext_v%d | D %d %08x ihit%d ub%d | s_we%d io%d %x | C %d %08x r%d %016llx\n",cyc,q->cpu__DOT__u__DOT__vm2,q->cpu__DOT__u__DOT__pcm2,q->cpu__DOT__u__DOT__m2_im,q->cpu__DOT__u__DOT__m2_x,q->cpu__DOT__u__DOT__m2_ld,q->cpu__DOT__u__DOT__m2_st,q->cpu__DOT__u__DOT__m2_ext,q->cpu__DOT__u__DOT__m2_ok,q->cpu__DOT__u__DOT__m2_c,q->cpu__DOT__u__DOT__m2_o,q->cpu__DOT__u__DOT__again,q->cpu__DOT__u__DOT__m2_ma,(u64)q->cpu__DOT__u__DOT__m2_r,q->cpu__DOT__rp_r,q->cpu__DOT__rp_x,q->cpu__DOT__rp_w,q->cpu__DOT__rp_o,q->cpu__DOT__u__DOT__rp_miss,q->cpu__DOT__rp_pc,q->cpu__DOT__rp_va,q->cpu__DOT__u__DOT__hold,q->cpu__DOT__shold,q->cpu__DOT__s__DOT__s,q->cpu__DOT__f_v,q->cpu__DOT__f_i,q->cpu__DOT__o_v,q->cpu__DOT__u__DOT__ext_v,q->cpu__DOT__u__DOT__vd,q->cpu__DOT__u__DOT__pcd,q->cpu__DOT__u__DOT__ihit,q->cpu__DOT__u__DOT__d_ub,q->cpu__DOT__s_we,q->cpu__DOT__s_io,q->cpu__DOT__s_addr,t->t_v,t->t_pc,t->t_we?t->t_rd:0,(u64)t->t_d); }
             if(r->cpu__DOT__rp_r&&r->cpu__DOT__rp_x&&r->cpu__DOT__rp_xc==0){      // an interrupt: here, says the CPU
                 fixds(); if(ds&&!r->cpu__DOT__rp_ds){ pc-=4; npc=pc+4; ds=false; }           // the branch was run again, and it came there
                 u32 want=ds?pc-4:pc;
@@ -184,7 +207,8 @@ int main(int c,char**v){
             }
             if(t->t_v){ idle=0;
                 if(have&&last.br&&t->t_pc==last.pc){ if(t->t_we&&(t->t_rd!=last.rd||t->t_d!=last.v)){ printf("run %d: again differs at %x\n",run,t->t_pc); return 1; } mis++; continue; }
-                St s; int g=0; while(!step(s)) if(++g>3){ printf("run %d: exceptions without end at %x\n",run,pc); return 1; }
+                St s; int g=0; tell=dbg&&cnt+1>=dbg; while(!step(s)) if(++g>3){ printf("run %d: exceptions without end at %x\n",run,pc); return 1; }
+                if(dbg&&cnt>=dbg) printf("   %ld: %x op %08x fcsr %x f%d %016llx r%d %llx\n",cyc,s.pc,cur_op,fcsr,cur_op>>6&31,F[cur_op>>6&31],s.rd,s.v);
                 cnt++; int rdd=t->t_we?t->t_rd:0; if(s.loose&&s.rd&&rdd==s.rd&&t->t_pc==s.pc){ if((cur_op>>11&31)==13&&((s.v^t->t_d)&~0xfc00ull)){ printf("run %d after %ld: Cause %llx, not %llx\n",run,cnt,(u64)t->t_d,s.v); return 1; } R[s.rd]=s.v=t->t_d; }
                 bool bad=t->t_pc!=s.pc||rdd!=s.rd||(s.rd&&t->t_d!=s.v);
                 if(bad){ printf("run %d after %ld, clock %ld: pc %08x/%08x r%d %016llx / r%d %016llx op %08x\n",run,cnt,cyc,t->t_pc,s.pc,rdd,(u64)t->t_d,s.rd,s.v,cur_op); return 1; }
@@ -192,9 +216,11 @@ int main(int c,char**v){
             }
             if(idle>20000){ printf("run %d stuck after %ld, pc %x, sys %d\n",run,cnt,pc,r->cpu__DOT__s__DOT__s); return 1; }
         }
-        for(int k=0;k<900;k++){ t->m_v=0; t->iv_v=0; t->c_r=1; t->io_rv=0; t->io_r=1; t->eval(); if(t->c_v&&t->c_we){ u32 a=t->c_a<<5; auto*p=(unsigned char*)&t->c_d; for(int k=0;k<32;k++) if(t->c_m>>(31-k)&1) N[(a+k)&(MS-1)]=p[31-k]; } if(t->io_v&&t->io_we){ u32 a=t->io_a<<2; for(int k=0;k<4;k++) if(t->io_be>>(3-k)&1) Y[(a+k)&(XS-1)]=t->io_d>>(8*(3-k)); } tick(); }
+        for(int k=0;k<900;k++){ t->m_v=0; t->iv_v=0; t->c_r=1; t->io_rv=0; t->io_r=1; t->eval(); if(t->c_v&&t->c_we){ u32 a=t->c_a<<5; auto*p=(unsigned char*)&t->c_d; for(int k=0;k<32;k++) if(t->c_m>>(31-k)&1) N[(a+k)&(MS-1)]=p[31-k]; } if(t->io_v&&t->io_we){ u32 a=t->io_a<<2; for(int k=0;k<4;k++) if(t->io_be>>(3-k)&1) Y[(a+k)&(XS-1)]=t->io_d>>(8*(3-k)); } tick(); if(r->cpu__DOT__u__DOT__f__DOT__u_we&&!fw[r->cpu__DOT__u__DOT__f__DOT__u_rd].empty()&&fw[r->cpu__DOT__u__DOT__f__DOT__u_rd].front()==r->cpu__DOT__u__DOT__f__DOT__u_d) fw[r->cpu__DOT__u__DOT__f__DOT__u_rd].pop_front(); }
+        if(done){ for(int k=0;k<32;k++){ auto*q=r; u64 a=(u64)q->cpu__DOT__u__DOT__f__DOT__ah[k]<<32|q->cpu__DOT__u__DOT__f__DOT__al[k], b=(u64)q->cpu__DOT__u__DOT__f__DOT__bh[k]<<32|q->cpu__DOT__u__DOT__f__DOT__bl[k]; if(a!=F[k]||b!=F[k]||!fw[k].empty()){ printf("run %d at the end: f%d is %016llx %016llx, not %016llx\n",run,k,a,b,F[k]); return 1; } }
+            if(r->cpu__DOT__u__DOT__f_csr!=fcsr){ printf("run %d at the end: FCSR %x, not %x\n",run,r->cpu__DOT__u__DOT__f_csr,fcsr); return 1; } }
         if(!done) printf("run %d cut short\n",run); else if(M!=N||X!=Y){ V&a=M!=N?M:X,&b=M!=N?N:Y; int z=0; for(size_t k=0;k<a.size()&&z<12;k++) if(a[k]!=b[k]) printf("%zx: %02x, is %02x\n",k,a[k],b[k]),z++; printf("run %d: memory differs after %ld\n",run,cnt); return 1; }
         N0+=cnt; cy+=cyc; delete t;
     }
-    printf("%d programs, %ld instructions, all the same; %.2f ticks each; %ld branches run twice; exceptions:",runs,N0,(double)cy/N0,mis); for(int k=0;k<32;k++) if(nx[k]) printf(" %d:%llu",k,nx[k]); puts("");
+    printf("%d programs, %ld instructions, all the same; %.2f ticks each; %ld branches run twice; %ld floating point, %ld tried first; exceptions:",runs,N0,(double)cy/N0,mis,nf,nfs); for(int k=0;k<32;k++) if(nx[k]) printf(" %d:%llu",k,nx[k]); puts("");
 }

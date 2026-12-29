@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The integer pipeline of a VR4300 cut for the GW5A's 13 ns; study/core/ with everything but floating point.
+// The integer pipeline of a VR4300 cut for the GW5A's 13 ns; study/core/ with everything. Floating point is fp.v's; what it loads, stores and moves goes through here.
 //   F0 pc | F1 cache RAM, page | D decode, tag, predict | R registers | X forward, ALU | M1 data RAM address, page, branch | M2 align, tag | W
 // A miss, or a load right behind a store to the same place, is run again from M2: nothing stalls on a late signal.
 // So does all that is rare: sys.v is told at W why (rp_x an exception, rp_w a page not in the small table, rp_o an
@@ -10,7 +10,7 @@
 module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     input  wire clk, rst,
     // l2.v: misses, fills, stores
-    output wire lk_v, lk_i, output wire [2:0] lk_x, output wire [22:4] lk_a, input wire lk_rdy,
+    output wire lk_v, lk_i, output wire [2:0] lk_x, output wire [22:4] lk_a, output wire [12:5] lk_n, input wire lk_rdy,
     input  wire f_v, f_i, f_n, input wire [2:0] f_x, input wire [22:4] f_a, input wire [127:0] f_d, input wire gone, gone_i,
     output reg  s_we, output reg [31:0] s_addr, output reg [63:0] s_d, output reg [7:0] s_be, input wire st_full,
     output reg  s_io,                                   // the store is not to the RDRAM
@@ -23,12 +23,13 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     input  wire ci_i, ci_d, input wire [13:4] ci_a, output wire ci_ok,                                          // CACHE: forget this line
     input  wire o_v, o_i, input wire [28:4] o_a, input wire [1:0] o_x, input wire [127:0] o_q, output wire o_ok,        // I/O's answer
     // md.v
+    input  wire fr,                                     // floating point's 32 registers, not 16
     output wire md_go, output wire [3:0] md_op, output wire [63:0] md_a, md_b, output reg md_ok, input wire md_busy, input wire [63:0] hi, lo,
     output reg  c_v, c_we, output reg [31:0] c_pc, output reg [4:0] c_rd, output reg [63:0] c_d
 );
     // ------------------------------------------------ controls that cross stages
     wire        stall;                                  // R waits: F0 F1 D R hold, X gets nothing
-    reg         rd_r, rd_an; reg [31:0] rd_pc;          // a branch went elsewhere; and its delay slot does not count
+    reg         rd_r, rd_an, rd_t; reg [31:0] rd_a, rd_b; wire [31:0] rd_pc = rd_t ? rd_a : rd_b;          // a branch went elsewhere; and its delay slot does not count
     reg         rp_miss, rp_u; reg ext_v, ext_t; wire ext = ext_v && !ext_t;               // run again from here
     reg         hold;                                   // a line is being fetched
     // ------------------------------------------------ F0
@@ -36,12 +37,6 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     wire        ptk; wire [31:0] ptgt;
     wire [31:0] pc4 = pc + 32'd4;
     wire        go = !stall && !hold && !shold;
-    always @(posedge clk)
-        if (rst) pc <= PC0;
-        else if (rp_r) pc <= rp_pc;
-        else if (gd || sj) pc <= gd ? sv_pc : sj_pc;
-        else if (rd_r) pc <= rd_pc;
-        else if (go) pc <= ptk ? ptgt : e1 ? e1_t : pc4;
     wire gd = gone && !gone_i; reg [31:0] sv_pc; always @(posedge clk) if (rp_r) sv_pc <= rp_pc;    // started again too early: the line is not in l2 either
     // ------------------------------------------------ caches' RAMs
     assign      o_ok = !f_v;                            // I/O's answer goes in between the lines of l2
@@ -69,6 +64,12 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     wire kill = rp_r || rd_r || gd || sj;
     // where a branch seen before went: {there, whatever the history says, pc[18:11], target[23:2]}
     wire e1 = v1 && bq[31] && bq[29:22] == pc1[18:11] && (bq[30] || bh_q[1]); wire [31:0] e1_t = {pc1[31:24], bq[21:0], 2'b00};                          // what is before X
+    // (the history comes late from its RAM: it chooses last)
+    (* keep *) wire        pc_e = e1 && !ptk && !kill;
+    (* keep *) wire        pc_p = ptk && !kill;
+    (* keep *) wire [31:0] pc_o = rp_r ? rp_pc : gd ? sv_pc : sj ? sj_pc : rd_r ? rd_pc : pc4;
+    (* keep *) wire [31:0] pc_n = pc_p ? ptgt : pc_o;
+    always @(posedge clk) if (rst) pc <= PC0; else if (go || kill) pc <= pc_e ? e1_t : pc_n;
     always @(posedge clk)
         if (rst || kill) v1 <= 1'b0;
         else if (!stall) begin v1 <= !hold && !shold && !ptk; pc1 <= pc; end
@@ -104,8 +105,8 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     wire        ihit = d_ub || (td == {1'b1, ipd[22:12]} && d_c);
     wire        sp = op == 6'd0, ri = op == 6'd1;
     wire        d_j = op[5:1] == 5'd1, d_jr = sp && fn[5:1] == 5'd4;
-    wire        d_cb = (ri && i[19:18] == 2'd0) || op[5:2] == 4'd1 || op[5:2] == 4'd5;
-    wire        d_lk = op[5:2] == 4'd5 || (ri && i[17]);
+    wire        d_bc = op == 6'h11 && i[25:21] == 5'd8 && cu[1], d_cb = (ri && i[19:18] == 2'd0) || op[5:2] == 4'd1 || op[5:2] == 4'd5 || d_bc;
+    wire        d_lk = op[5:2] == 4'd5 || ((ri || op[4]) && i[17]);
     wire        d_link = op == 6'd3 || (sp && fn == 6'd9) || (ri && i[20]);
     wire        d_ra = d_jr && i[25:21] == 5'd31;
     wire [31:0] pcd4 = pcd + 32'd4, pcd8 = pcd + 32'd8;
@@ -121,12 +122,13 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     wire        d_sc2 = d_sc && ext;                  // its store is done, now the answer
     wire        d_mdo = sp && (fn[5:3] == 3'd3 || (fn[5:2] == 4'd4 && fn[0])), d_mfh = sp && fn[5:2] == 4'd4 && !fn[0];
     wire        d_tr = sp && fn[5:3] == 3'd6 && fn[2:0] != 5 && fn[2:0] != 7, d_tri = ri && i[20:19] == 2'b01 && i[18:16] != 5 && i[18:16] != 7;
-    wire        d_sy = d_mtc || d_ca || d_ll || (d_c0 && (fn == 1 || fn == 2 || fn == 6 || fn == 8 || fn == 6'h18));
-    wire        d_c1 = op == 6'h11 || (op[5:4] == 2'b11 && op[1:0] == 2'd1), d_c2 = op == 6'h12;
+    wire        d_sy = d_mtc || d_ct || d_ca || d_ll || (d_c0 && (fn == 1 || fn == 2 || fn == 6 || fn == 8 || fn == 6'h18));
+    wire        f1 = op == 6'h11, d_fl = op[5:3] == 3'd6 && op[1:0] == 2'd1, d_fs = op[5:3] == 3'd7 && op[1:0] == 2'd1, d_c1 = f1 || d_fl || d_fs, d_c2 = op == 6'h12;
+    wire        d_mf1 = f1 && i[25:22] == 4'd0, d_cf = f1 && i[25:21] == 5'd2, d_mt1 = f1 && i[25:22] == 4'd2, d_ct = f1 && i[25:21] == 5'd6, d_mov = f1 && i[25:22] == 4'd8 && fn == 6'd6;
     wire        d_cpu = (c0 && !cu[0] && mode != 2'd0) || (d_c1 && !cu[1]) || (d_c2 && !cu[2]);
     wire        d_no = sp ? fn == 6'h01 || fn == 6'h05 || fn == 6'h0a || fn == 6'h0b || fn == 6'h0e || fn == 6'h15 || fn == 6'h28 || fn == 6'h29 || fn == 6'h35 || fn == 6'h37 || fn == 6'h39 || fn == 6'h3d :
                        ri ? i[19:18] != 2'd0 && !d_tri :
-                       op[5:2] == 4'd7 || op == 6'h13 || (op[5:4] == 2'b11 && op[1:0] == 2'd2) || op == 6'h33 || op == 6'h3b || d_c1 || d_c2;    // no floating point yet
+                       op[5:2] == 4'd7 || op == 6'h13 || (op[5:4] == 2'b11 && op[1:0] == 2'd2) || op == 6'h33 || op == 6'h3b || (f1 && i[25:24] == 2'b01 && i[23:21] != 3'd0) || d_c2;
     wire        d_x = d_ade || (ihit && (d_cpu || d_no || (sp && fn[5:1] == 5'd6)));
     assign ptk  = vd && (((d_j || (d_cb && bd[1])) && !ed) || d_ra);
     wire   d_bog = ed && !d_j && !d_cb && !d_jr;        // the target of some other branch: forget it, and again
@@ -145,36 +147,37 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     wire d_shi = sp && ((fn[5:3] == 0 && fn[1:0] != 1) || (fn[5:4] == 1 && fn[2] && fn[1:0] != 1 && !fn[3]) || (fn[5:3] == 7 && fn[1:0] != 1));
     wire d_alu = sp && (fn[5:3] == 4 || fn[5:1] == 5'h15 || fn[5:2] == 4'hb);
     wire d_ai = op[5:3] == 3'd1 || op[5:1] == 5'h0c;
-    wire d_ld = op[5:3] == 3'd4 || op == 6'h37 || op[5:1] == 5'h0d || d_ll, d_st = (op[5:3] == 3'd5 && op[2:0] != 7) || op == 6'h3f || (d_sc && !ext);
+    wire d_ld = op[5:3] == 3'd4 || op == 6'h37 || d_fl || op[5:1] == 5'h0d || d_ll, d_st = (op[5:3] == 3'd5 && op[2:0] != 7) || op == 6'h3f || d_fs || (d_sc && !ext);
     reg  r_sy, r_x, r_iw, r_iu, r_io, r_wt, r_hl, r_hi, r_mf, r_mfd, r_sc, r_md, r_ov, r_tr, r_te, r_tn, r_ext, r_mem; reg [4:0] r_syo, r_c0, r_xc; reg [1:0] r_ce; reg [2:0] r_mk;
     always @(posedge clk)
         if (rst || kx) begin vr <= 1'b0; r_wt <= 1'b0; end
         else if (!stall) begin
             vr <= vd && !kill; pcr <= pcd; r_im <= !ihit; r_ds <= dsd;
-            r_we <= ihit && (((d_shi || d_alu || (sp && fn == 6'd9)) && i[15:11] != 0) || ((d_ai || d_ld || d_sc2 || d_mfc) && i[20:16] != 0) || (d_mfh && i[15:11] != 0) || op == 6'd3 || (ri && i[20])) && !d_x;
-            r_rd <= (op == 6'd3 || ri) ? 5'd31 : sp ? i[15:11] : i[20:16];
+            r_we <= ihit && (((d_shi || d_alu || (sp && fn == 6'd9)) && i[15:11] != 0) || ((d_ai || (d_ld && !d_fl) || d_sc2 || d_mfc || d_mf1 || d_cf) && i[20:16] != 0) || (d_mfh && i[15:11] != 0) || op == 6'd3 || (ri && i[20])) && !d_x;
+            r_rd <= d_fl || (f1 && !d_mf1 && !d_cf) ? f_rd : (op == 6'd3 || ri) ? 5'd31 : sp ? i[15:11] : i[20:16];
             r_ld <= ihit && d_ld; r_st <= ihit && d_st;
             r_mem <= ihit && (d_ld || d_st); r_sc <= ihit && d_sc && !ext; r_ext <= ihit && (d_ld || d_sc) && ext; r_mk <= {d_lr || d_sl, op[1:0] == 2 && op != 6'h1a ? 1'b0 : 1'b1, op == 6'h26 || op == 6'h1b || op == 6'h2e || op == 6'h2d};
-            r_sy <= ihit && d_sy && !d_x; r_syo <= {d_ll, d_ca, d_mtc, 1'b0, i[21]}; r_c0 <= d_ca ? i[20:16] : d_c0 || d_mdo ? fn[4:0] : i[15:11];
-            r_wt <= vd && !kill && ihit && !d_x && (d_mfh || d_mfc || d_sc2); r_hl <= d_mfh; r_hi <= !fn[1]; r_mf <= d_mfc; r_mfd <= i[21];
+            r_sy <= ihit && d_sy && !d_x; r_syo <= {d_ll, d_ca, d_mtc, d_ct, i[21]}; r_c0 <= d_ca ? i[20:16] : d_c0 || d_mdo ? fn[4:0] : i[15:11];
+            r_wt <= vd && !kill && ihit && !d_x && (d_mfh || d_mfc || d_sc2 || d_cf); r_cf <= d_cf; r_fm <= d_mf1 || d_mov; r_fs <= d_fs; r_bc <= d_bc; r_hl <= d_mfh; r_hi <= !fn[1]; r_mf <= d_mfc; r_mfd <= i[21];
             r_md <= ihit && d_mdo && !d_x; r_ov <= ihit && ((sp && fn[5:4] == 2 && fn[2] == fn[3] && !fn[0]) || op == 6'h08 || op == 6'h18);
             r_tr <= ihit && (d_tr || d_tri); r_te <= sp ? fn[2] : i[18]; r_tn <= sp ? fn[1] : i[17];
-            r_x <= d_x; r_xc <= d_ade ? 5'd4 : d_cpu ? 5'd11 : d_no ? 5'd10 : fn[0] ? 5'd9 : 5'd8; r_ce <= ihit && d_cpu && !d_ade ? op[1:0] : 2'd0; r_iw <= !d_ok; r_iu <= !d_c && !d_o; r_io <= d_o; r_sh <= d_shi; r_rs <= i[25:21]; r_rt <= i[20:16];
-            r_ua <= i[25:21] != 0; r_ub <= i[20:16] != 0 && (sp || d_st || d_cb || d_lr || d_mtc);
-            r_imm <= d_ai || d_link || d_mfh || d_mfc || d_sc2 || d_tri; r_i16 <= i[15:0];
+            r_x <= d_x; r_xc <= d_ade ? 5'd4 : d_cpu ? 5'd11 : d_no ? 5'd10 : fn[0] ? 5'd9 : 5'd8; r_ce <= ihit && d_cpu && !d_ade ? op[1:0] : 2'd0; r_iw <= !d_ok; r_iu <= !d_c && !d_o; r_io <= d_o; r_sh <= d_shi || d_mf1 || d_mov; r_rs <= i[25:21]; r_rt <= i[20:16];
+            r_ua <= i[25:21] != 0 && !f1; r_ub <= i[20:16] != 0 && (sp || d_st || d_cb || d_lr || d_mtc || d_mt1 || d_ct) && !d_fs && !d_bc;
+            r_imm <= d_ai || d_link || d_mfh || d_mfc || d_sc2 || d_tri || d_cf; r_i16 <= i[15:0];
             r_iv <= d_link ? {{32{pcd8[31]}}, pcd8} : op[2:0] == 7 && op[3] ? {{32{i[15]}}, i[15:0], 16'd0} : op[3] && op[2] ? {48'd0, i[15:0]} : {{48{i[15]}}, i[15:0]};
-            r_pt <= ed && !d_ra ? et : ptgt; r_ptk <= ed || ptk; r_j <= ihit && d_j; r_ra <= d_ra; r_bog <= ihit && d_bog; r_ack <= ei && lk_rdy; r_cb <= ihit && d_cb; r_jr <= ihit && d_jr; r_lk <= d_lk; r_cc <= {ri, ri ? i[16] : op[1], op[0]};
-            r_op <= d_link || op == 6'h0f || d_mfh || d_mfc || d_sc2 || d_lr || d_mtc ? PASS : d_tr || d_tri ? SLT : (sp ? fn[5:1] == 5'h15 : op[5:1] == 5'h05) ? SLT : (sp ? fn[2:0] == 4 : op == 6'h0c) ? AND_ : (sp ? fn[2:0] == 5 : op == 6'h0d) ? OR_ :
+            r_pt <= ed && !d_ra ? et : ptgt; r_ptk <= ed || ptk; r_j <= ihit && d_j; r_ra <= d_ra; r_bog <= ihit && d_bog; r_ack <= ei && lk_rdy; r_cb <= ihit && d_cb; r_jr <= ihit && d_jr; r_lk <= d_lk; r_cc <= {ri, ri ? i[16] : op[1], f1 ? i[16] : op[0]};
+            r_op <= d_link || op == 6'h0f || d_mfh || d_mfc || d_sc2 || d_lr || d_mtc || f1 ? PASS : d_tr || d_tri ? SLT : (sp ? fn[5:1] == 5'h15 : op[5:1] == 5'h05) ? SLT : (sp ? fn[2:0] == 4 : op == 6'h0c) ? AND_ : (sp ? fn[2:0] == 5 : op == 6'h0d) ? OR_ :
                     (sp ? fn[2:0] == 6 : op == 6'h0e) ? XOR_ : (sp && fn[2:0] == 7) ? NOR_ : ADD;
             if (sp && fn[5:2] == 4'hb) r_op <= ADD;
             r_32 <= sp ? fn[5:2] == 4'h8 : op[5:1] == 5'h04; r_sub <= sp && fn[1]; r_uns <= sp ? fn[0] : ri ? i[16] : op[0];
-            r_shk <= fn[1:0]; r_sv <= fn[2] && !fn[5]; r_sa <= {fn[5] && fn[2], i[10:6]};
-            r_ms <= {fn[5] | fn[4], op[2], 1'b0};
-            r_mz <= d_sc || d_ll ? 2'd3 : op[1:0]; r_mu <= op[2] && !d_ll; r_mq <= op[5:4] == 2'b11 && op[2] && op[1] == op[0];
-        end else if (r_wt && (r_mf ? mf_ok : !(x_mdv || o_mdv))) begin                          // HI, LO, a system register or SC's answer has come
-            r_wt <= 1'b0; r_iv <= r_mf ? mf_q : r_hl ? (r_hi ? hi : lo) : {63'd0, llbit};
+            r_shk <= f1 ? 2'd2 : fn[1:0]; r_sv <= fn[2] && !fn[5] && !f1; r_sa <= f1 ? 6'd0 : {fn[5] && fn[2], i[10:6]};
+            r_ms <= {f1 ? i[21] || i[25] : fn[5] | fn[4], op[2], 1'b0};
+            r_mz <= d_sc || d_ll ? 2'd3 : d_fl || d_fs ? 2'd2 : op[1:0]; r_mu <= op[2] && !d_ll; r_mq <= op[5:4] == 2'b11 && op[2] && (op[1] == op[0] || !op[1]);
+        end else if (r_wt && (r_mf ? mf_ok : r_cf ? f_idle && !(x_syv || o_syv) : !(x_mdv || o_mdv))) begin                          // HI, LO, a system register or SC's answer has come
+            r_wt <= 1'b0; r_iv <= r_mf ? mf_q : r_cf ? (r_c0 == 5'd31 ? {32'd0, f_csr} : r_c0 == 5'd0 ? 64'ha00 : 64'd0) : r_hl ? (r_hi ? hi : lo) : {63'd0, llbit};
         end
     assign mf_v = vr && r_wt && r_mf && !(x_syv || o_syv), mf_d = r_mfd, mf_rd = r_c0;
+    reg  r_cf, r_fm, r_fs, r_bc, x_fm, x_fs, x_bc, m1_bc, w_ct; wire f_wait, f_idle, f_trap, f_cc, f_pbx; wire [4:0] f_rd; wire [31:0] f_csr; wire [63:0] f_b;
     reg  x_mdv, x_syv, o_mdv, o_syv;                    // one of md's, of sys's, in X; further on
     reg r_j, x_j, m1_j, r_ra, x_ra, m1_ra, r_bog, x_bog, m1_bog, m2_bog, r_ack, x_ack, m1_ack, m2_ack, x_pb, m1_pb;
     reg [1:0] r_mz; reg r_mu, r_mq;                     // memory: size, unsigned, 64 bits
@@ -192,7 +195,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     reg         vm2, m2_im, m2_ds, m2_we, m2_ld, m2_st; reg [31:0] pcm2; reg [4:0] m2_rd; reg [63:0] m2_r;
     wire ax = r_ua && x_we && x_rd == r_rs, am1 = r_ua && m1_we && m1_rd == r_rs, am2 = r_ua && m2_we && m2_rd == r_rs;
     wire bx = r_ub && x_we && x_rd == r_rt, bm1 = r_ub && m1_we && m1_rd == r_rt, bm2 = r_ub && m2_we && m2_rd == r_rt;
-    assign stall = vr && (((ax || bx) && (x_ld || x_sh)) || ((am1 || bm1) && m1_ld) || r_wt || (r_md && (x_mdv || o_mdv))) || x_syv || o_syv;       // (x_we and m1_we are only of valid ones)
+    assign stall = vr && (((ax || bx) && (x_ld || x_sh)) || ((am1 || bm1) && m1_ld) || r_wt || f_wait || (r_md && (x_mdv || o_mdv))) || x_syv || o_syv;       // (x_we and m1_we are only of valid ones)
     // the branch in M2 goes elsewhere, and what follows it still waits here, for HI or a system register
     assign kx = kill && !(rd_r && !rd_an && vr && r_ds && !vx && !vm1 && !rp_r && !gd && !sj);
     always @(posedge clk) begin
@@ -206,8 +209,8 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
         x_mz <= r_mz; x_mu <= r_mu; x_mq <= r_mq;
         x_mdv <= vr && !stall && !kx && !rst && r_md; x_syv <= vr && !stall && !kx && !rst && r_sy;
         o_mdv <= !rst && (x_mdv || m1_mdv || m2_mdv || md_ok || md_busy); o_syv <= !rst && (x_syv || m1_syv || m2_syv || c_sy || sy_busy);
-        x_x <= r_x; x_iw <= r_iw; x_iu <= r_iu; x_io <= r_io; x_sc <= r_sc; x_ov <= r_ov; x_tr <= r_tr; x_te <= r_te; x_tn <= r_tn; x_ext <= r_ext; x_mem <= r_mem && !(r_sc && !llbit); x_mk <= r_mk;
-        x_syo <= r_syo; x_c0 <= r_c0; x_xc <= r_xc; x_ce <= r_ce;
+        x_x <= r_x || f_pbx; x_fm <= r_fm; x_fs <= r_fs; x_bc <= r_bc; m1_bc <= x_bc; x_iw <= r_iw; x_iu <= r_iu; x_io <= r_io; x_sc <= r_sc; x_ov <= r_ov; x_tr <= r_tr; x_te <= r_te; x_tn <= r_tn; x_ext <= r_ext; x_mem <= r_mem && !(r_sc && !llbit); x_mk <= r_mk;
+        x_syo <= r_syo; x_c0 <= r_c0; x_xc <= f_pbx ? 5'd15 : r_xc; x_ce <= r_ce;
     end
     wire [63:0] fa = x_fa[1] ? (x_fa[0] ? w_d : m2_r) : (x_fa[0] ? m1_r : x_a);
     wire [63:0] fb = x_fb[1] ? (x_fb[0] ? w_d : m2_r) : (x_fb[0] ? m1_r : x_b);
@@ -232,7 +235,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     always @(posedge clk) begin
         vm1 <= vx && !k1 && !rst; m1_we <= vx && !k1 && !rst && x_we;
         pcm1 <= pcx; m1_im <= x_im; m1_ds <= x_ds; m1_ld <= x_ld; m1_st <= x_st; m1_sh <= x_sh; m1_rd <= x_rd;
-        m1_r <= alu; m1_a <= fa; m1_b <= fb; m1_v <= sv; m1_amt <= amt0; m1_shk <= x_shk; m1_s64 <= x_s64;
+        m1_r <= alu; m1_a <= fa; m1_b <= x_fs ? f_b : fb; m1_v <= x_fm ? f_b : sv; m1_amt <= amt0; m1_shk <= x_shk; m1_s64 <= x_s64;
         m1_ma <= fa[31:0] + {{16{x_i16[15]}}, x_i16};
         m1_pt <= x_pt; m1_ptk <= x_ptk; m1_cb <= x_cb; m1_jr <= x_jr; m1_lk <= x_lk; m1_cc <= x_cc; m1_mz <= x_mz; m1_mu <= x_mu; m1_mq <= x_mq;
         m1_x <= x_x; m1_iw <= x_iw; m1_iu <= x_iu; m1_io <= x_io; m1_sc <= x_sc; m1_ov <= x_ov; m1_tr <= x_tr; m1_te <= x_te; m1_tn <= x_tn; m1_ext <= x_ext; m1_mem <= x_mem; m1_mk <= x_mk;
@@ -243,14 +246,14 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     end
     // branch: 000 beq 001 bne 010 blez 011 bgtz 1x0 bltz 1x1 bgez ({ri, ri ? rt[0] : op[1], op[0]})
     wire        eq = m1_a == m1_b, neg = m1_a[63], zr = m1_a == 64'd0;
-    wire        tk = m1_cc[2] ? neg ^ m1_cc[1] : m1_cc[1] ? (neg || zr) ^ m1_cc[0] : eq ^ m1_cc[0];
+    wire        tk = m1_bc ? f_cc == m1_cc[0] : m1_cc[2] ? neg ^ m1_cc[1] : m1_cc[1] ? (neg || zr) ^ m1_cc[0] : eq ^ m1_cc[0];
     wire        jd = m1_a[31:0] != m1_pt;
     wire [31:0] m1_p8 = pcm1 + 32'd8;
     wire        live1 = vm1 && !rp_r && !(rd_r && rd_an);
     always @(posedge clk) begin
         rd_r <= !rst && live1 && ((m1_cb && (tk != m1_ptk || (m1_lk && !tk) || m1_pb)) || (m1_j && (m1_pb || !m1_ptk)) || (m1_jr && (!m1_ptk || jd)));
         rd_an <= m1_cb && m1_lk && !tk;
-        rd_pc <= m1_jr ? m1_a[31:0] : tk || m1_j ? m1_bt : m1_p8;
+        rd_t <= !m1_jr && (tk || m1_j); rd_a <= m1_bt; rd_b <= m1_jr ? m1_a[31:0] : m1_p8;
         btw <= (live1 && ((m1_cb && tk) || m1_j || (m1_jr && !m1_ra))) || (live1 && m1_bog); btw_a <= pcm1[10:2];
         btw_d <= {!m1_bog, !m1_cb, pcm1[18:11], m1_jr ? m1_a[23:2] : m1_bt[23:2]};
         bw <= live1 && m1_cb; bw_a <= pcm1[12:2]; bw_d <= tk ? (m1_bh[1] ? 2'd3 : m1_bh + 2'd1) : (m1_bh[1] ? m1_bh - 2'd1 : 2'd0);
@@ -297,6 +300,8 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     reg  [31:0] m2_ma; reg [28:12] m2_pp; reg [63:0] m2_b; reg m2_cf;
     reg         m2_x, m2_iw, m2_iu, m2_io, m2_sc, m2_ext, m2_mem, m2_ok, m2_w, m2_c, m2_o, m2_u; reg [4:0] m2_syo, m2_c0, m2_xc; reg [1:0] m2_ce;
     reg  [2:0]  m2_k [0:7]; reg [2:0] m2_ks; reg [7:0] m2_old, m2_sgn, m2_be; reg m2_uns, m2_so, m2_dw;
+    // floating point: what is wrong with an operation, or with what CTC1 writes
+    wire        ct1 = m1_syv && m1_syo[1] && m1_c0 == 5'd31, fx = f_trap || (ct1 && (m1_b[17] || (m1_b[16:12] & m1_b[11:7]) != 5'd0));
     wire        kd = rp_r || (rd_r && rd_an);
     always @(posedge clk) begin
         vm2 <= vm1 && !kd && !rst; m2_we <= vm1 && !kd && !rst && m1_we;
@@ -304,7 +309,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
         m2_r <= m1_sh ? shr : m1_r; m2_b <= m1_b; m2_ma <= m1_ma;
         for (n = 0; n < 8; n = n + 1) m2_k[n] <= base - n[2:0];
         m2_ks <= sb; m2_old <= m1_ld ? old1 : 8'hff; m2_sgn <= sgn1; m2_uns <= m1_mu && !m1_mk[2]; m2_so <= m1_mk[2] && m1_mk == 3'b101 && m1_ma[1:0] != 2'd3; m2_be <= be1;
-        m2_x <= m1_x || ovf || trp || ade || (irq && !ext_v); m2_xc <= irq && !ext_v ? 5'd0 : m1_x ? m1_xc : ovf ? 5'd12 : trp ? 5'd13 : m1_st ? 5'd5 : 5'd4; m2_ce <= irq && !ext_v ? 2'd0 : m1_ce;
+        m2_x <= m1_x || ovf || trp || ade || fx || (irq && !ext_v); m2_xc <= irq && !ext_v ? 5'd0 : m1_x ? m1_xc : ovf ? 5'd12 : trp ? 5'd13 : fx ? 5'd15 : m1_st ? 5'd5 : 5'd4; m2_ce <= irq && !ext_v ? 2'd0 : m1_ce;
         m2_iw <= m1_iw; m2_iu <= m1_iu; m2_io <= m1_io; m2_sc <= m1_sc; m2_ext <= m1_ext; m2_mem <= m1_mem; m2_ok <= d1_ok; m2_w <= !(d1_ok && (dun || du_q[0])); m2_c <= d1_ok && !d1_o && !d1_c; m2_o <= d1_o; m2_u <= d1_c;
         m2_syo <= m1_syo; m2_c0 <= m1_c0; m2_dw <= dbl; m2_mdv <= !kd && !rst && m1_mdv; m2_syv <= !kd && !rst && m1_syv;
         m2_pp <= dun ? m1_ma[28:12] : du_q[19:3]; m2_bog <= m1_bog; m2_ack <= m1_ack; full <= st_full;
@@ -356,6 +361,10 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     reg m2_xim; always @(posedge clk) m2_xim <= m1_x && m1_xc == 5'd4;             // the address of the code itself is wrong
     reg [28:12] r_ip, x_ip, m1_ip, m2_ip; always @(posedge clk) begin if (!stall) r_ip <= ipd; x_ip <= r_ip; m1_ip <= x_ip; m2_ip <= m1_ip; end
     reg [1:0] rp_ix;                                    // the cache's own index: the address before its page is turned
+    always @(posedge clk) w_ct <= m2_syv && m2_syo[1] && m2_c0 == 5'd31;
+    fp f (.clk(clk), .rst(rst), .stall(stall), .dgo(vd && !kill && ihit && d_c1 && !d_x), .i(i), .fr(fr), .vr(vr), .kx(kx), .sybusy(x_syv || o_syv), .f_wait(f_wait), .d_rd(f_rd), .pb_x(f_pbx), .idle(f_idle), .csr(f_csr),
+        .k1(k1), .kd(kd), .com(live2 && !again), .comf(live2 && !m2_im && !m2_x && !m2_bog && !m2_sc), .trapped(live2 && m2_x && m2_xc == 5'd15), .r_rd(r_rd), .x_rd(x_rd), .m1_rd(m1_rd), .m2_rd(m2_rd), .w_rd(w_rd), .w_d(w_d),
+        .x_b(f_b), .trap(f_trap), .cc(f_cc), .rp_r(rp_r), .vm1l(live1), .ct_we(w_ct && (c_sy || (rp_r && rp_x && rp_xc == 5'd15))));
     // ------------------------------------------------ misses
     // A load's: what follows starts again at once, and gets to M1 just as l2's answer is in. Code's: l2 is asked from D
     // (ei), and again from M2 if it could not listen then. hold stops the fetch when the line will take longer.
@@ -365,6 +374,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     assign      lk_v = rl || pend || ei;
     assign      lk_i = pend ? p_i : rl ? rp_i : 1'b1;
     assign      lk_x = pend ? p_x : rl ? {rp_u, rp_ix} : {1'b0, pcd[13:12]};
+    assign      lk_n = pend ? p_a[12:5] : rp_pa[12:5];                          // a load's, sooner
     assign      lk_a = pend ? p_a : rl ? rp_pa[22:4] : {ipd[22:12], pcd[11:4]};
     always @(posedge clk)
         if (rst) begin hold <= 1'b0; pend <= 1'b0; busy <= 1'b0; w_u <= 1'b0; end

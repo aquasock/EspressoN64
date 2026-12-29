@@ -10,7 +10,7 @@
 module l2 #(parameter integer SB = 12) (             // 2^SB sets of 64 bytes
     input  wire clk, rst,
     input  wire lk_v, input wire lk_i, input wire [2:0] lk_x, input wire [22:4] lk_a,          // a miss: take it only when lk_rdy
-    output wire lk_rdy,
+    input  wire [12:5] lk_n, output wire lk_rdy,                          // lk_n: lk_a, right only for a load
     input  wire st_v, input wire [22:3] st_a, input wire [63:0] st_d, input wire [7:0] st_be,
     output reg  st_full,                                                // no more stores but those on their way
     input  wire sync, output reg empty,                                 // out with the stores; none is left
@@ -29,14 +29,14 @@ module l2 #(parameter integer SB = 12) (             // 2^SB sets of 64 bytes
     reg q_v, q_st, q_iv, q_i; reg [22:3] q_a; reg [63:0] q_d; reg [7:0] q_be;
     reg h_v, h_st, h_iv, h_i; reg [22:3] h_a; reg [63:0] h_d; reg [7:0] h_be;
     reg wait_m;                                         // a line is on its way
-    assign lk_rdy = !st_v && !wait_m && !(a_v && !a_st && !a_iv) && !(q_v && !q_st && !q_iv) && !(h_v && !h_st && !h_iv) && (lk_i || !near);
+    assign lk_rdy = !st_v && !iv_v && !wait_m && !(a_v && !a_st && !a_iv) && !(q_v && !q_st && !q_iv) && !(h_v && !h_st && !h_iv) && (lk_i || !near);
     // a load right behind a store to its line would read the RAM too soon
-    wire near = (a_v && a_a[12:5] == lk_a[12:5]) || (q_v && q_a[12:5] == lk_a[12:5]) || (h_v && h_a[12:5] == lk_a[12:5]);
+    wire near = (a_v && a_a[12:5] == lk_n) || (q_v && q_a[12:5] == lk_n) || (h_v && h_a[12:5] == lk_n);
     reg [2:0] a_x, q_x, h_x, w_x; always @(posedge clk) begin a_x <= lk_x; q_x <= a_x; h_x <= q_x; end
-    assign iv_rdy = !st_v && !lk_v;
+    assign iv_rdy = !st_v;
     always @(posedge clk) begin
-        a_v <= !rst && (st_v || (lk_v ? lk_rdy : iv_v)); a_st <= st_v; a_iv <= !st_v && !lk_v; a_i <= lk_i;
-        a_a <= st_v ? st_a : lk_v ? {lk_a, 1'b0} : {iv_a, 2'b0}; a_d <= st_d; a_be <= st_be;
+        a_v <= !rst && (st_v || iv_v || (lk_v && lk_rdy)); a_st <= st_v; a_iv <= !st_v && iv_v; a_i <= lk_i;
+        a_a <= st_v ? st_a : iv_v ? {iv_a, 2'b0} : {lk_a, 1'b0}; a_d <= st_d; a_be <= st_be;
         q_v <= !rst && a_v; q_st <= a_st; q_iv <= a_iv; q_i <= a_i; q_a <= a_a; q_d <= a_d; q_be <= a_be;
         h_v <= !rst && q_v; h_st <= q_st; h_iv <= q_iv; h_i <= q_i; h_a <= q_a; h_d <= q_d; h_be <= q_be;
     end
@@ -107,7 +107,7 @@ module l2 #(parameter integer SB = 12) (             // 2^SB sets of 64 bytes
     reg  j_v, j_hit; reg [3:0] j_s; reg [22:5] j_a; reg [31:0] j_be; reg [63:0] j_d;   // a store on its way in
     wire [15:0] eq; genvar e; generate for (e = 0; e < 16; e = e + 1) begin : cam assign eq[e] = e_v[e] && e_a[e] == h_a[22:5]; end endgenerate
     wire        j_new = j_v && !j_hit;
-    wire        jm = j_v && j_a == h_a[22:5];                                    // the one before it goes there too
+    wire        jm = j_new && j_a == h_a[22:5];                                  // the one before it opens this very line; else `eq` knows, also if the line has begun to leave
     wire [3:0]  j_at = j_hit ? j_s : tl;
     wire [31:0] mj, mh; wire [255:0] dh; reg [255:0] lv_d; reg [31:0] lv_m;
     genvar w; generate for (w = 0; w < 32; w = w + 1) begin : sq

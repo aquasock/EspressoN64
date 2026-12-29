@@ -7,5 +7,5 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); source "$root/tools/env.sh"; export PATH=$OSS_CAD_SUITE/bin:$PATH
 sb=${2:-12}; out=$root/build/study_cpu/sb$sb; mkdir -p "$out"; cd "$out"
 verilator --cc --exe --build -j 8 -O3 -Wno-fatal -Wno-lint -Wno-style --x-assign unique --x-initial unique --public-flat-rw -GSB="$sb" --top-module cpu \
-    "$here"/{cpu,core,md,sys,l2}.v "$here/tb.cpp" -o tb >verilator.log 2>&1 || { grep -i error verilator.log; exit 1; }
+    "$here"/{cpu,core,fp,md,sys,l2}.v "$here/tb.cpp" -o tb >verilator.log 2>&1 || { grep -i error verilator.log; exit 1; }
 seq 1 "${3:-1}" | xargs -P "${3:-1}" -I{} obj_dir/tb "${1:-20}" {}
