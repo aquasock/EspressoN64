@@ -56,7 +56,7 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
 
 ## The study: how to reach a real console's speed
 
-`study/` holds what logs 4 and 5 measured. Nothing in it is part of the image that runs.
+`study/` holds what logs 4 to 6 measured. Nothing in it is part of the image that runs.
 
 - `study/core/` is a small integer CPU of nine short steps with a second cache for code and
   data, to see what this FPGA can do: `check.sh` runs random programs on it beside an
@@ -70,6 +70,11 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   interpreter of [mupen64plus-core](https://github.com/mupen64plus/mupen64plus-core),
   with `prof_ins` called for each instruction and `prof_data` for each access;
   `sum.py` turns the counts into a share of a real CPU.
+- `study/rdp/` is an RDP that reads up to eight lines of the framebuffer ahead and keeps its
+  ninth bits in an SDRAM chip of their own (`RDP_fetch.vhd`, `n64_nine.v`).
+  `play.sh new|old|mister FRAME.rdp...` counts the ticks it, the one before it and MiSTer's
+  need for a frame, in simulation; `compare.py` says whether the first two leave the same
+  memory. `record.c` keeps such frames from a cartridge of your own; none are here.
 
 `fpga/apicula/pll_clocks.patch`, for `apycula/chipdb.py`, links seven more PLL outputs to
 the global clock networks, so that six clocks from two PLLs reach them at once. The

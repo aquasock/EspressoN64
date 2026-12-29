@@ -2,7 +2,7 @@
 
 | Part | From | Licence |
 | --- | --- | --- |
-| `rtl/*.vhd` and `study/console/*.vhd`, changed for this FPGA, and what `measure/setup.sh` fetches | [N64_MiSTer](https://github.com/MiSTer-devel/N64_MiSTer) by Robert Peip, at the commit in `measure/upstream` | GPL-3.0 |
+| `rtl/*.vhd`, `study/console/*.vhd` and `study/rdp/*.vhd`, changed for this FPGA, and what `measure/setup.sh` fetches | [N64_MiSTer](https://github.com/MiSTer-devel/N64_MiSTer) by Robert Peip, at the commit in `measure/upstream` | GPL-3.0 |
 | `rtl/ddr3/`, `fpga/n64/ddr3_boundary_check.py`, and the DDR3's pins, clocks and pads in `fpga/n64/top.v` and `top.cst` | [EspressoTang](https://github.com/aquasock/EspressoTang) at `e2d8907`, from [TinyVCMI](https://github.com/aquasock/TinyVCMI) | GPL-3.0-only |
 | `rtl/gowin/dvi_tx.v` | TinyVCMI | GPL-3.0-only |
 | `fpga/nextpnr/`, changes to [nextpnr](https://github.com/YosysHQ/nextpnr) | made here | ISC, as nextpnr |

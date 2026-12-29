@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# play.sh new|old|mister FRAME.rdp...: ticks the RDP needs for frames that record.c kept, in simulation:
+# of the RDP here, of study/console's, whose ninth bits are in the DDR3, or of MiSTer's as it is.
+# After measure/setup.sh and boot/build.sh for build/hello.z64. JOBS=12 frames at once; LIM ticks at most.
+# What each leaves is in build/rdp/KIND/; compare.py says whether two kinds left the same.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); source "$root/tools/env.sh"; export PATH=$OSS_CAD_SUITE/bin:$PATH
+kind=$1; shift; frames=$(realpath "$@"); d=$root/build/rdp/$kind; mkdir -p "$d/rtl"
+if [[ ! -x $d/sim || -n $(find "$here" "$root/rtl" -newer "$d/sim" -name '*.[vch]*') ]]; then
+    top=$root/rtl/n64top.vhd two=0 rtl=
+    case $kind in
+        mister) two=1; two_top=n64top ver=$root/rtl/gowin/altera.v cpp=mister rtl="$root/rtl/*.vhd";;
+        old) rtl="$root/study/console/*.vhd $root/rtl/*.vhd"; cpp=player; ver="$root/rtl/gowin/altera.v $root/rtl/gowin/n64_mem.v $root/rtl/gowin/n64_sys.v";;
+        new) cat "$here/RDP_fetch.vhd" "$here/RDP_FBread.vhd" >"$d/rtl/RDP_FBread.vhd"         # a file more than MiSTer's list has
+            rtl="$d/rtl/RDP_FBread.vhd $here/RDP.vhd $here/RDP_raster.vhd $here/RDP_pipeline.vhd"
+            for f in "$root"/study/console/*.vhd "$root"/rtl/*.vhd; do [[ " $rtl" == */$(basename "$f")* ]] || rtl+=" $f"; done
+            top=$here/n64top.vhd cpp=player; ver="$root/rtl/gowin/altera.v $here/n64_mem.v $here/n64_nine.v $here/n64_sys.v";;
+    esac
+    cd "$root/build/n64"; wd=wrdp_$kind; f="--std=08 -frelaxed --workdir=$wd -P$wd"
+    bash lib.sh $wd $rtl; ghdl -a $f "$top" 2>&1 | { grep error || true; }
+    yosys -m ghdl -ql "$d/elab.log" -p "ghdl --latches $f -guse2Xclock='$two' -gis_simu='1' n64top; proc; opt_clean; delete =A:blackbox; write_verilog -noattr $d/n64top.v" >/dev/null 2>&1
+    cd "$d"; cp "$root/build/pif.hex" .
+    verilator --cc --exe --build -j 12 -O3 --x-assign 0 --x-initial 0 -Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN --no-assert -DSIM --Mdir obj \
+        --top-module ${two_top:-n64_sys} -CFLAGS "-O2 -march=native $([[ $kind != old ]] || echo -DOLD)" -o "$d/sim" "$here/$cpp.vlt" "$here/$cpp.cpp" n64top.v $ver >build.log 2>&1 || { grep -i error build.log | head; exit 1; }
+fi
+cd "$d"; export LIM=${LIM:-9000000} EV=1000000000 kind
+printf '%s\n' $frames | xargs -P "${JOBS:-12}" -I{} sh -c 'n=$(basename {} .rdp); RDP={} OUT=$n ./sim ../../hello.z64 pif.hex 2>/dev/null | grep -aoE "[0-9]+ ticks|stuck.*|sdram:.*|.* ran over" | sed "s/^/$n /"' | sort | tee ticks.txt
