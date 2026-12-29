@@ -97,11 +97,23 @@ module n64_mem (
 
     // the framebuffer's own two; what the first queue holds goes before it, so a block
     // is read after everything written before it was asked for
-    wire         f_have, f_take;
-    wire [17:0]  f_out;
+    wire         q_have, q_take, f_have, f_take;
+    wire [17:0]  q_out, f_out;
     async_queue #(.W(18), .N(4), .SPARE(3)) fq (
         .wclk(clk2x), .put(fb_put), .din(fb_adr), .room(fb_room),
-        .rclk(pclk), .rrst(prst), .have(f_have), .take(f_take), .dout(f_out));
+        .rclk(pclk), .rrst(prst), .have(q_have), .take(q_take), .dout(q_out));
+    // two places before the port, so that whether the first queue holds something does not
+    // reach into this one's pointer in the same clock
+    reg  [1:0]   fn = 2'd0;
+    reg  [17:0]  f0 = 18'd0, f1 = 18'd0;
+    assign f_have = fn != 0, f_out = f0, q_take = q_have && !fn[1];
+    always @(posedge pclk)
+        if (prst) fn <= 2'd0;
+        else begin
+            fn <= fn + q_take - f_take;
+            if (f_take || fn == 0) f0 <= fn[1] ? f1 : q_out;
+            if (q_take) f1 <= q_out;
+        end
     async_queue #(.W(256), .N(4), .SPARE(1)) fr (
         .wclk(pclk), .put(x_rvalid && kind), .din(x_rdata), .room(),
         .rclk(clk2x), .rrst(1'b0), .have(fb_have), .take(fb_take), .dout(fb_data));
@@ -120,14 +132,14 @@ module n64_mem (
     // whose each answer is
     (* ram_style = "distributed" *) reg kinds [0:63];
     reg  [5:0]  kw = 6'd0, kr = 6'd0;
-    wire [5:0]  krn = kr + x_rvalid;
+    reg  [5:0]  kr1 = 6'd1;                    // kr + 1
     reg         kind = 1'b0;                   // the next answer's: written long before it comes
-    always @(posedge pclk) kind <= kinds[krn];
+    always @(posedge pclk) kind <= x_rvalid ? kinds[kr1] : kinds[kr];
     always @(posedge pclk)
-        if (prst) begin kw <= 6'd0; kr <= 6'd0; end
+        if (prst) begin kw <= 6'd0; kr <= 6'd0; kr1 <= 6'd1; end
         else begin
             if (v && x_ready && !o[99]) begin kinds[kw] <= ofb; kw <= kw + 1'b1; end
-            if (x_rvalid) kr <= kr + 1'b1;
+            if (x_rvalid) begin kr <= kr1; kr1 <= kr1 + 1'b1; end
         end
     assign x_valid = v;
     assign x_we = o[99];
@@ -234,8 +246,10 @@ module async_queue #(parameter integer W = 8, N = 4, SPARE = 1) (
 );
     (* ram_style = "distributed" *) reg [W-1:0] m [0:(1<<N)-1];
     reg [N:0] w = 0, wg = 0, r = 0, rg = 0;
+    reg [N:0] r1 = 1, rg1n = 1;                 // the reader's next place, and its Gray count: `take` only
+                                                // has to let them in, not to add
     (* async_reg = "true" *) reg [N:0] wg1 = 0, wg2 = 0, rg1 = 0, rg2 = 0;
-    wire [N:0] wn = w + put, rn = r + take;
+    wire [N:0] wn = w + put, r2 = r1 + 1'b1;
     reg  [N:0] rb;
     integer i;
     always @* for (i = 0; i <= N; i = i + 1) rb[i] = ^(rg2 >> i);
@@ -248,7 +262,7 @@ module async_queue #(parameter integer W = 8, N = 4, SPARE = 1) (
     end
     always @(posedge rclk) begin
         wg1 <= wg; wg2 <= wg1;
-        r <= rn; rg <= rn ^ (rn >> 1);
+        if (take) begin r <= r1; rg <= rg1n; r1 <= r2; rg1n <= r2 ^ (r2 >> 1); end
     end
     assign have = wg2 != rg && !rrst;
     assign dout = m[r[N-1:0]];
