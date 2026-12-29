@@ -54,6 +54,25 @@ the clocks. `NEXTPNR_HIMBAECHEL` must name a nextpnr with `fpga/nextpnr/`'s two 
 They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch` and
 `tools/nextpnr_arcs.patch`.
 
+## The study: how to reach a real console's speed
+
+`study/` holds what log 4 measured. Nothing in it is part of the image that runs.
+
+- `study/core/` is a small integer CPU of nine short steps, to see what this FPGA can do:
+  `check.sh` runs random programs on it beside an interpreter, `speed.sh SEED...` routes
+  it alone. It has no floating point, multiplier, divider or system registers.
+- `study/console/build.sh SEED...` builds the console without its RSP and with the CPU on
+  a clock of its own, from MiSTer's CPU and RDP cut into shorter steps. It is for timing
+  only. The CPU there passed the parts of nemu64-test that the original does.
+- `study/profile/pipe.c` counts the ticks a CPU loses in a game. It goes into the pure
+  interpreter of [mupen64plus-core](https://github.com/mupen64plus/mupen64plus-core),
+  with `prof_ins` called for each instruction and `prof_data` for each access;
+  `sum.py` turns the counts into a share of a real CPU.
+
+`fpga/apicula/pll_clocks.patch`, for `apycula/chipdb.py`, links seven more PLL outputs to
+the global clock networks, so that six clocks from two PLLs reach them at once. The
+database, and nextpnr's from it, are to be built again after it.
+
 ## Found
 
 On the board: [nemu64-test](https://github.com/thelemmy/nemu64-test) starts 618 of its

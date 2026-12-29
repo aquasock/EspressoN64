@@ -1,0 +1,103 @@
+--- a/fpga/n64/top.v
++++ b/fpga/n64/top.v
+@@ -76,12 +76,14 @@
+         .LOCK(pll_lock), .CLKOUT0(mclk));
+     // the console's clock, by a name the SDC finds
+     (* keep *) wire clk1x;
++    (* keep *) wire clk93;
++    (* keep *) wire pix;
+     (* keep *) wire clk5;                       // the HDMI pins' five times that
+     wire n64_lock;
+     PLL #(
+-        .FCLKIN("50"), .IDIV_SEL(1), .FBDIV_SEL(1), .MDIV_SEL(27),
+-        .ODIV0_SEL(55), .ODIV1_SEL(11),
+-        .CLKOUT0_EN("TRUE"), .CLKOUT1_EN("TRUE")
++        .FCLKIN("50"), .IDIV_SEL(1), .FBDIV_SEL(1), .MDIV_SEL(25),
++        .ODIV0_SEL(30), .ODIV1_SEL(20), .ODIV2_SEL(50), .ODIV3_SEL(10),
++        .CLKOUT0_EN("TRUE"), .CLKOUT1_EN("TRUE"), .CLKOUT2_EN("TRUE"), .CLKOUT3_EN("TRUE")
+     ) n64_pll (
+         .CLKIN(sys_clk), .CLKFB(1'b0), .RESET(1'b0), .PLLPWD(1'b0),
+         .RESET_I(1'b0), .RESET_O(1'b0),
+@@ -91,10 +93,10 @@
+         .DT0(4'b0), .DT1(4'b0), .DT2(4'b0), .DT3(4'b0),
+         .ICPSEL(6'b0), .LPFRES(3'b0), .LPFCAP(2'b0),
+         .PSSEL(3'b0), .PSDIR(1'b0), .PSPULSE(1'b0),
+-        .ENCLK0(1'b1), .ENCLK1(1'b1), .ENCLK2(1'b0), .ENCLK3(1'b0),
++        .ENCLK0(1'b1), .ENCLK1(1'b1), .ENCLK2(1'b1), .ENCLK3(1'b1),
+         .ENCLK4(1'b0), .ENCLK5(1'b0), .ENCLK6(1'b0),
+         .SSCPOL(1'b0), .SSCON(1'b0), .SSCMDSEL(7'b0), .SSCMDSEL_FRAC(3'b0),
+-        .LOCK(n64_lock), .CLKOUT0(clk1x), .CLKOUT1(clk5));
++        .LOCK(n64_lock), .CLKOUT0(clk1x), .CLKOUT1(clk93), .CLKOUT2(pix), .CLKOUT3(clk5));
+     wire core_rx, core_tx, n64_tx, cpu_run, x_rst;
+     wire x_valid, x_ready, x_we, x_rvalid;
+     wire [24:0] x_addr;
+@@ -1189,12 +1191,12 @@
+     wire hblank, vblank, vce;
+     wire [23:0] rgb;
+     n64_sys n64 (
+-        .clk1x(clk1x), .clk93(clk1x), .clk2x(clk1x), .clkvid(clk1x), .sys_clk(sys_clk), .up(up[1]),
++        .clk1x(clk1x), .clk93(clk93), .clk2x(clk1x), .clkvid(clk1x), .sys_clk(sys_clk), .up(up[1]),
+         .rx(uart_rx), .tx(n64_tx), .pclk(pclk), .prst(x_rst),
+         .x_valid(x_valid), .x_ready(x_ready), .x_we(x_we), .x_addr(x_addr), .x_wdata(x_wdata), .x_wmask(x_wmask),
+         .x_rvalid(x_rvalid), .x_rdata(x_rdata),
+         .hsync(), .vsync(), .hblank(hblank), .vblank(vblank), .vce(vce), .rgb(rgb), .left(), .right());
+-    n64_hdmi hdmi (.clk(clk1x), .clk5(clk5), .hblank(hblank), .vblank(vblank), .ce(vce), .rgb(rgb),
++    n64_hdmi hdmi (.clk(clk1x), .pix(pix), .clk5(clk5), .hblank(hblank), .vblank(vblank), .ce(vce), .rgb(rgb),
+         .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n), .tmds_d_p(tmds_d_p), .tmds_d_n(tmds_d_n));
+ `endif
+ endmodule
+--- a/rtl/gowin/n64_hdmi.v
++++ b/rtl/gowin/n64_hdmi.v
+@@ -5,7 +5,7 @@
+ // and shown twice as large. Before the first field it is blue: the port works.
+ `default_nettype none
+ module n64_hdmi (
+-    input  wire        clk, clk5,
++    input  wire        clk, pix, clk5,
+     input  wire        hblank, vblank, ce, input wire [23:0] rgb,
+     output wire        tmds_clk_p, tmds_clk_n, output wire [2:0] tmds_d_p, tmds_d_n
+ );
+@@ -37,14 +37,17 @@
+     reg         shown = 1'b0;
+     reg  [15:0] rd = 16'd0, rd_1 = 16'd0;
+     reg  [3:0]  de = 4'd0, hs = 4'd0, vs = 4'd0, in = 4'd0;
+-    always @(posedge clk) begin
++    reg [2:0] got = 3'd0; reg any = 1'b0;
++    always @(posedge clk) if (we) any <= 1'b1;
++    always @(posedge pix) begin
++        got <= {got[1:0], any};
+         x <= x == 10'd799 ? 10'd0 : x + 1'b1;
+         if (x == 10'd799) begin
+             y <= y == 10'd524 ? 10'd0 : y + 1'b1;
+             if (y == 10'd524) orow <= 17'd0; else if (y[0] && y < 10'd479) orow <= orow + 17'd320;
+         end
+         de <= {de[2:0], x < 10'd640 && y < 10'd480};
+-        if (we) shown <= 1'b1;
++        if (got[2]) shown <= 1'b1;
+         in <= {in[2:0], shown};
+         hs <= {hs[2:0], !(x >= 10'd656 && x < 10'd752)};
+         vs <= {vs[2:0], !(y >= 10'd490 && y < 10'd492)};
+@@ -53,7 +56,7 @@
+         rd_1 <= rd;
+     end
+     wire [23:0] out = !in[2] ? 24'h000060 : {rd_1[15:11], rd_1[15:13], rd_1[10:5], rd_1[10:9], rd_1[4:0], rd_1[4:2]};
+-    dvi_tx tx (.pix_clk(clk), .pix_clk5(clk5), .rgb(out), .de(de[2]), .hs(hs[2]), .vs(vs[2]),
++    dvi_tx tx (.pix_clk(pix), .pix_clk5(clk5), .rgb(out), .de(de[2]), .hs(hs[2]), .vs(vs[2]),
+         .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n), .tmds_d_p(tmds_d_p), .tmds_d_n(tmds_d_n));
+ endmodule
+ `default_nettype wire
+--- a/fpga/sta.py
++++ b/fpga/sta.py
+@@ -18,9 +18,9 @@
+ import re
+ import sys
+ 
+-TICK = 1000 / 900                                       # the console's PLL
+-CLOCKS = {"clk1x": (40.741, "n64"), "clk93": (20 * TICK, "n64"), "clk2x": (15 * TICK, "n64"),
+-          "clkvid": (36 * TICK, "vid"), "pclk": (12.8, "ddr"), "sys_clk": (20.0, "sys")}
++TICK = 8.0
++import os
++CLOCKS = {"clk1x": (24.0, "n64"), "clk93": (16.0, "n64"), "pix": (40.0, "vid"), "pclk": (12.8, "ddr"), "sys_clk": (20.0, "sys")}
+ LUT = {"I0": .686, "I1": .712, "I2": .578, "I3": .464}
+ MUX = {"I0": .336, "I1": .336, "S0": .131}
+ DSP = 4.54

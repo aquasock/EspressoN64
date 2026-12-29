@@ -1,0 +1,22 @@
+--- a/apycula/chipdb.py
++++ b/apycula/chipdb.py
+@@ -3070,6 +3070,19 @@
+         # 24-wire clock plane has exactly one reachable source per site and a
+         # design needing three global clocks cannot be placed at all.
+         (0, 'CLKOUT2'): 'TLPLL0CLK2',
++        # MEASURED 2026-12-28 against the vendor flow (EspressoN64): one design
++        # an output, the PLL pinned to the site and the output clocking 300
++        # registers, each programmed (54,93) SPINE8 <= the wire named here; with
++        # CLKOUT0..3 of one site in use at once all four entered together, the
++        # fourth on P26A.  CLKOUT4..6 and the sites of rows 63 and 81 enter by
++        # sources this database has no name for, and are left out.
++        (0, 'CLKOUT1'): 'TLPLL0CLK1',
++        (0, 'CLKOUT3'): 'TLPLL0CLK3',
++        (1, 'CLKOUT0'): 'TLPLL1CLK0',
++        (4, 'CLKOUT1'): 'TRPLL0CLK1',
++        (4, 'CLKOUT2'): 'TRPLL0CLK2',
++        (4, 'CLKOUT3'): 'TRPLL0CLK3',
++        (5, 'CLKOUT0'): 'TRPLL1CLK0',
+     },
+ }
+ 
