@@ -302,15 +302,6 @@ architecture arch of RDP_pipeline is
    function f_none(m : unsigned) return std_logic is begin if (m = 0) then return '1'; end if; return '0'; end function;
 begin
    settings_tile_1c <= settings_tile1_3 when (step2 = '1') else settings_tile0_3;
-   pS_max <= pS1_max when (step2 = '1') else pS0_max;
-   pS_shift <= pS1_shift when (step2 = '1') else pS0_shift;
-   pS_mask <= pS1_mask when (step2 = '1') else pS0_mask;
-   pS_none <= pS1_none when (step2 = '1') else pS0_none;
-   pT_max <= pT1_max when (step2 = '1') else pT0_max;
-   pT_shift <= pT1_shift when (step2 = '1') else pT0_shift;
-   pT_mask <= pT1_mask when (step2 = '1') else pT0_mask;
-   pT_none <= pT1_none when (step2 = '1') else pT0_none;
-   settings_tile_1b <= settings_tile1_2 when (step2 = '1') else settings_tile0_2;
    pipe_busy <= '1' when (stage_valid > 0) else '0';
 
    pipe_tile <= std_logic_vector(tile1) when (step2 = '1') else std_logic_vector(tile0);
@@ -399,6 +390,13 @@ begin
             settings_tile1_1 <= settings_tile; settings_tile1_2 <= settings_tile1_1; pS1_max <= settings_tile1_1.Tile_sh(11 downto 2) - settings_tile1_1.Tile_sl(11 downto 2); pS1_shift <= f_shift(settings_tile1_1.Tile_maskS); pS1_mask <= f_mask(settings_tile1_1.Tile_maskS); pS1_none <= f_none(settings_tile1_1.Tile_maskS); pT1_max <= settings_tile1_1.Tile_th(11 downto 2) - settings_tile1_1.Tile_tl(11 downto 2); pT1_shift <= f_shift(settings_tile1_1.Tile_maskT); pT1_mask <= f_mask(settings_tile1_1.Tile_maskT); pT1_none <= f_none(settings_tile1_1.Tile_maskT); settings_tile1_3 <= settings_tile1_2;
          end if;
          
+         -- of the first or the second texel, for the next clock
+         if (pipeIn_trigger = '1') then
+            if (settings_otherModes.cycleType = "01") then settings_tile_1b <= settings_tile1_2; pS_max <= pS1_max; pS_shift <= pS1_shift; pS_mask <= pS1_mask; pS_none <= pS1_none; pT_max <= pT1_max; pT_shift <= pT1_shift; pT_mask <= pT1_mask; pT_none <= pT1_none;
+            else settings_tile_1b <= settings_tile0_1; pS_max <= settings_tile0_1.Tile_sh(11 downto 2) - settings_tile0_1.Tile_sl(11 downto 2); pS_shift <= f_shift(settings_tile0_1.Tile_maskS); pS_mask <= f_mask(settings_tile0_1.Tile_maskS); pS_none <= f_none(settings_tile0_1.Tile_maskS); pT_max <= settings_tile0_1.Tile_th(11 downto 2) - settings_tile0_1.Tile_tl(11 downto 2); pT_shift <= f_shift(settings_tile0_1.Tile_maskT); pT_mask <= f_mask(settings_tile0_1.Tile_maskT); pT_none <= f_none(settings_tile0_1.Tile_maskT); end if;
+         elsif (step2 = '1') then
+            settings_tile_1b <= settings_tile0_2; pS_max <= pS0_max; pS_shift <= pS0_shift; pS_mask <= pS0_mask; pS_none <= pS0_none; pT_max <= pT0_max; pT_shift <= pT0_shift; pT_mask <= pT0_mask; pT_none <= pT0_none;
+         end if;
          lfsr(22 downto 1) <= lfsr(21 downto 0);
          lfsr(0) <= not(lfsr(22) xor lfsr(18));
          

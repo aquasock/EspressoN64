@@ -21,13 +21,13 @@ module n64_nine #(parameter integer CL = 3, INIT = 7500) (
     wire [25:0] rq;
     wire [53:0] cw;
     wire [49:0] zw;
-    wire [6:0]  cw_n, zw_n;
+    wire [5:0]  cw_n, zw_n;
     nine_queue #(.W(26), .N(4), .NEAR(12)) q0 (.wclk(clk1x), .put(r_put), .din({r_count, r_adr}), .near(u0), .empty(),
         .rclk(sclk), .take(rq_take), .have(rq_have), .dout(rq), .held());
     assign r_room = !u0;
-    nine_queue #(.W(54), .N(6), .NEAR(24)) q1 (.wclk(clk1x), .put(c_wr), .din(c_din), .near(c_nearfull), .empty(c_empty),
+    nine_queue #(.W(54), .N(5), .NEAR(12)) q1 (.wclk(clk1x), .put(c_wr), .din(c_din), .near(c_nearfull), .empty(c_empty),
         .rclk(sclk), .take(cw_take), .have(cw_have), .dout(cw), .held(cw_n));
-    nine_queue #(.W(50), .N(6), .NEAR(24)) q2 (.wclk(clk1x), .put(z_wr), .din(z_din), .near(z_nearfull), .empty(z_empty),
+    nine_queue #(.W(50), .N(5), .NEAR(12)) q2 (.wclk(clk1x), .put(z_wr), .din(z_din), .near(z_nearfull), .empty(z_empty),
         .rclk(sclk), .take(zw_take), .have(zw_have), .dout(zw), .held(zw_n));
 
     // a word has two columns; colour and depth seldom share a bank
@@ -51,8 +51,10 @@ module n64_nine #(parameter integer CL = 3, INIT = 7500) (
     reg  [9:0]  rfc = 10'd0;
     reg  [CL:0] coming = 0, second = 0;       // the answers on their way, and which half
     wire [1:0]  b = bank(w);
-    wire        hit = open[b] && orow[b] == row(w);
-    wire        many = cw_n >= 7'd12 || zw_n >= 7'd12;
+    // whether w's row is open: known at once when it is the last word's, else a clock later
+    reg         hit = 1'b0, chk = 1'b0;
+    reg         many = 1'b0;
+    always @(posedge sclk) many <= cw_n >= 6'd8 || zw_n >= 6'd8;
     reg         batch = 1'b0;                   // writing until the queues are empty
     integer     i;
     reg  [15:0] lo = 16'd0;
@@ -69,6 +71,7 @@ module n64_nine #(parameter integer CL = 3, INIT = 7500) (
         if (rfc == 10'd560) due <= 1'b1;
         coming <= coming << 1; second <= second << 1;
         if (coming[CL]) begin if (second[CL]) begin rput <= 1'b1; rd <= {s_dq_i, lo}; end else lo <= s_dq_i; end
+        if (chk) begin hit <= open[b] && orow[b] == row(w); chk <= 1'b0; end
         case (st)
             START: begin                        // precharge, eight refreshes, the mode
                 cnt <= cnt + 1'b1; open <= 4'd0;
@@ -77,7 +80,8 @@ module n64_nine #(parameter integer CL = 3, INIT = 7500) (
                 if (cnt == INIT + 80) begin {s_ras_n, s_cas_n, s_we_n} <= 3'b000; s_ba <= 2'd0; s_a <= CL << 4; end
                 if (cnt == INIT + 84) st <= PICK;
             end
-            PICK:
+            PICK: begin
+                chk <= 1'b1;
                 if (due) begin
                     if (hold == 0 && since_w >= 2 && since_r >= 3 && ras[0] > 3 && ras[1] > 3 && ras[2] > 3 && ras[3] > 3) begin
                         {s_ras_n, s_cas_n, s_we_n} <= 3'b010; s_a <= 13'h400; open <= 4'd0; hold <= 3'd1; st <= REF;
@@ -91,8 +95,9 @@ module n64_nine #(parameter integer CL = 3, INIT = 7500) (
                     if (many) batch <= 1'b1;
                     half <= 1'b0; st <= WR;
                 end else if (!cw_have && !zw_have) batch <= 1'b0;
+            end
             REF: if (hold == 0) begin {s_ras_n, s_cas_n, s_we_n} <= 3'b001; hold <= 3'd6; due <= 1'b0; st <= PICK; end
-            RD, WR: if (hold == 0) begin
+            RD, WR: if (hold == 0 && !chk) begin
                 s_ba <= b;
                 if (hit) begin
                     s_a <= {4'd0, w[7:0], half};
@@ -100,10 +105,10 @@ module n64_nine #(parameter integer CL = 3, INIT = 7500) (
                         {s_ras_n, s_cas_n, s_we_n} <= 3'b101; coming[0] <= 1'b1; second[0] <= half; since_r <= 3'd0;
                         half <= !half;
                         if (half) begin
-                            w <= w + 1'b1; left <= left - 1'b1;
+                            w <= w + 1'b1; left <= left - 1'b1; chk <= &w[7:0];
                             if (left == 0) begin
                                 // straight on to the next run
-                                if (rq_have && !rq_take && !due && !many) begin {left, w} <= rq; rq_take <= 1'b1; end else st <= PICK;
+                                if (rq_have && !rq_take && !due && !many) begin {left, w} <= rq; rq_take <= 1'b1; chk <= rq[17:8] != w[17:8]; end else st <= PICK;
                             end
                         end
                     end else if (since_r >= CL + 1) begin
@@ -111,15 +116,15 @@ module n64_nine #(parameter integer CL = 3, INIT = 7500) (
                         s_dq_o <= half ? wd[31:16] : wd[15:0]; s_dqm <= half ? ~wb[3:2] : ~wb[1:0];
                         half <= !half;
                         if (half) begin
-                            if (!due && cw_have && !cw_take && (batch || !rq_have)) begin {wb, w, wd} <= cw; cw_take <= 1'b1; end
-                            else if (!due && zw_have && !zw_take && (batch || !rq_have)) begin wb <= 4'hf; {w, wd} <= zw; zw_take <= 1'b1; end
+                            if (!due && cw_have && !cw_take && (batch || !rq_have)) begin {wb, w, wd} <= cw; cw_take <= 1'b1; chk <= cw[49:40] != w[17:8]; end
+                            else if (!due && zw_have && !zw_take && (batch || !rq_have)) begin wb <= 4'hf; {w, wd} <= zw; zw_take <= 1'b1; chk <= zw[49:40] != w[17:8]; end
                             else st <= PICK;
                         end
                     end
                 end else if (open[b]) begin
                     if (since_w >= 2 && since_r >= 2 && ras[b] > 3) begin {s_ras_n, s_cas_n, s_we_n} <= 3'b010; s_a <= 13'd0; open[b] <= 1'b0; hold <= 3'd1; end
                 end else begin
-                    {s_ras_n, s_cas_n, s_we_n} <= 3'b011; s_a <= row(w); orow[b] <= row(w); open[b] <= 1'b1; ras[b] <= 4'd0; hold <= 3'd1;
+                    {s_ras_n, s_cas_n, s_we_n} <= 3'b011; s_a <= row(w); orow[b] <= row(w); open[b] <= 1'b1; ras[b] <= 4'd0; hold <= 3'd1; hit <= 1'b1;
                 end
             end
             default: st <= START;
@@ -127,7 +132,7 @@ module n64_nine #(parameter integer CL = 3, INIT = 7500) (
         if (srst) begin st <= START; cnt <= 14'd0; end
     end
     initial for (i = 0; i < 4; i = i + 1) begin orow[i] = 13'd0; ras[i] = 4'd15; end
-    nine_queue #(.W(32), .N(5), .NEAR(16)) q3 (.wclk(sclk), .put(rput), .din(rd), .near(), .empty(),
+    nine_queue #(.W(32), .N(4), .NEAR(8)) q3 (.wclk(sclk), .put(rput), .din(rd), .near(), .empty(),
         .rclk(clk1x), .take(r_have), .have(r_have), .dout(r_data), .held());
 endmodule
 

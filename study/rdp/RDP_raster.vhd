@@ -2,6 +2,7 @@ library IEEE;
 use IEEE.std_logic_1164.all;  
 use IEEE.numeric_std.all; 
 
+library mem;
 use work.pRDP.all;
 use work.pFunctions.all;
 
@@ -29,12 +30,11 @@ entity RDP_raster is
       loading_mode            : in  std_logic;
       poly_done               : out std_logic := '0';
       
-      TextureReqRAMreq        : out std_logic := '0';
-      TextureReqRAMaddr       : out unsigned(25 downto 0) := (others => '0');
-      TextureReqRAMPtr        : out unsigned(4 downto 0) := (others => '0');
+      -- a load's words, in the ring the fetched blocks go to
+      TextureReqRAMPtr        : out unsigned(9 downto 0) := (others => '0');
       TextureReqRAMData       : in  std_logic_vector(63 downto 0);
-      TextureReqRAMReady      : in  std_logic;
-      
+      TextureBlock            : in  std_logic;        -- one more block of a load is in the ring
+
       TextureRamAddr          : out unsigned(7 downto 0) := (others => '0');    
       TextureRam0Data         : out std_logic_vector(15 downto 0) := (others => '0');
       TextureRam1Data         : out std_logic_vector(15 downto 0) := (others => '0');
@@ -51,6 +51,9 @@ entity RDP_raster is
       FBZaddr                 : out unsigned(25 downto 0) := (others => '0');
       FBsize                  : out unsigned(11 downto 0) := (others => '0');
       FBunit                  : out unsigned(7 downto 0) := (others => '0');
+      FBtex                   : out std_logic := '0';                                 -- a load's line, from here
+      FBtexAddr               : out unsigned(25 downto 0) := (others => '0');
+      FBtexLast               : out unsigned(17 downto 0) := (others => '0');         -- to this block
       FBdone                  : in  std_logic;
       FBdone9                 : in  std_logic;
      
@@ -105,8 +108,10 @@ architecture arch of RDP_raster is
       POLYIDLE, 
       EVALLINE,
       REQUESTFB,
+      PUSHTEX,
+      PUSHTEX2,
+      PUSHTEX3,
       PUSHLINE,
-      WAITLINE,
       POLYFINISH
    ); 
    signal polystate  : tpolyState := POLYIDLE;    
@@ -238,7 +243,6 @@ architecture arch of RDP_raster is
       Z           : signed(31 downto 0);
    end record;
    signal lineInfo      : tlineInfo := (y => (others => '0'), xStart => (others => '0'), xEnd => (others => '0'), others => (others => '0'));
-   signal startLine     : std_logic := '0';
    
    -- line drawing
    type tlineState is 
@@ -353,7 +357,7 @@ architecture arch of RDP_raster is
    signal loadTexture_T       : signed(31 downto 0);
    signal load_memAddr        : unsigned(25 downto 0) := (others => '0');
    
-   signal TextureReqRAM_index : unsigned(4 downto 0) := (others => '0');
+   signal TextureReqRAM_index : unsigned(10 downto 0) := (others => '0');
 
    -- comb calculation
    signal load_length         : unsigned(11 downto 0) := (others => '0');
@@ -388,7 +392,7 @@ architecture arch of RDP_raster is
    signal lfA_T, lfM_T : signed(31 downto 0);
    signal lfA_W, lfM_W : signed(31 downto 0);
    signal lfA_Z, lfM_Z : signed(31 downto 0);
-   signal lfCap, reset_r, goLoad : std_logic := '0';
+   signal lfCap, reset_r : std_logic := '0';
    signal yhclose_r : signed(13 downto 0);
    signal stile : tsettings_tile;
    signal row_next, line_row : unsigned(21 downto 0) := (others => '0');
@@ -399,26 +403,98 @@ architecture arch of RDP_raster is
       row   : unsigned(21 downto 0);
       u     : unsigned(7 downto 0);
       blks  : unsigned(8 downto 0);
+      ta    : unsigned(25 downto 0);       -- of a load: where from
+      ux    : unsigned(8 downto 0);        -- and its first block, counted on past the ring
    end record;
-   type tqlines is array(0 to 7) of tqline;
-   signal lq : tqlines;
+   -- as bits, for the block RAM; the colours' and the texture's low ten bits are always 0
+   signal lq_wr : std_logic;
+   signal lq_in : std_logic_vector(397 downto 0);
+   signal lq_out : std_logic_vector(397 downto 0);
+   function pack(l : tqline) return std_logic_vector is
+      variable r : std_logic_vector(397 downto 0);
+   begin
+      r(48 downto 0) := std_logic_vector(l.info.y) & std_logic_vector(l.info.xStart) & std_logic_vector(l.info.xEnd) & std_logic_vector(l.info.unscrx);
+      r(70 downto 49)   := std_logic_vector(l.info.Color_R(31 downto 10));
+      r(92 downto 71)   := std_logic_vector(l.info.Color_G(31 downto 10));
+      r(114 downto 93)  := std_logic_vector(l.info.Color_B(31 downto 10));
+      r(136 downto 115) := std_logic_vector(l.info.Color_A(31 downto 10));
+      r(158 downto 137) := std_logic_vector(l.info.Texture_S(31 downto 10));
+      r(180 downto 159) := std_logic_vector(l.info.Texture_T(31 downto 10));
+      r(202 downto 181) := std_logic_vector(l.info.Texture_W(31 downto 10));
+      r(224 downto 203) := std_logic_vector(l.info.Z(31 downto 10));
+      for i in 0 to 3 loop
+         r(225 + 13 * i + 12 downto 225 + 13 * i) := std_logic_vector(l.cvg.majorx(i));
+         r(277 + 13 * i + 12 downto 277 + 13 * i) := std_logic_vector(l.cvg.minorx(i));
+      end loop;
+      r(332 downto 329) := l.cvg.invalidLine;
+      r(354 downto 333) := std_logic_vector(l.row);
+      r(362 downto 355) := std_logic_vector(l.blks(7 downto 0));     -- 255 at most
+      r(388 downto 363) := std_logic_vector(l.ta);
+      r(397 downto 389) := std_logic_vector(l.ux);
+      return r;
+   end function;
+   function unpack(r : std_logic_vector(397 downto 0)) return tqline is
+      variable l : tqline;
+   begin
+      l.info.y         := unsigned(r(48 downto 37));
+      l.info.xStart    := unsigned(r(36 downto 25));
+      l.info.xEnd      := unsigned(r(24 downto 13));
+      l.info.unscrx    := signed(r(12 downto 0));
+      l.info.Color_R   := signed(r(70 downto 49)) & "0000000000";
+      l.info.Color_G   := signed(r(92 downto 71)) & "0000000000";
+      l.info.Color_B   := signed(r(114 downto 93)) & "0000000000";
+      l.info.Color_A   := signed(r(136 downto 115)) & "0000000000";
+      l.info.Texture_S := signed(r(158 downto 137)) & "0000000000";
+      l.info.Texture_T := signed(r(180 downto 159)) & "0000000000";
+      l.info.Texture_W := signed(r(202 downto 181)) & "0000000000";
+      l.info.Z         := signed(r(224 downto 203)) & "0000000000";
+      for i in 0 to 3 loop
+         l.cvg.majorx(i) := unsigned(r(225 + 13 * i + 12 downto 225 + 13 * i));
+         l.cvg.minorx(i) := unsigned(r(277 + 13 * i + 12 downto 277 + 13 * i));
+      end loop;
+      l.cvg.invalidLine := r(332 downto 329);
+      l.row  := unsigned(r(354 downto 333));
+      l.blks := unsigned('0' & r(362 downto 355));
+      l.ta   := unsigned(r(388 downto 363));
+      l.ux   := unsigned(r(397 downto 389));
+      l.u    := unsigned(r(396 downto 389));
+      return l;
+   end function;
    signal li : tqline;
    signal lw, lr, lf, lf9 : unsigned(3 downto 0) := (others => '0');
    signal li_ok : std_logic := '0';
-   signal uhead : unsigned(7 downto 0) := (others => '0');
+   signal uhead : unsigned(8 downto 0) := (others => '0');
+   signal texGot : unsigned(8 downto 0) := (others => '0');          -- blocks of loads that are there, counted alike
+   signal tex_addr, tex_end : unsigned(25 downto 0) := (others => '0');
+   signal tex_blks : unsigned(17 downto 0);
+   signal tex_len  : unsigned(12 downto 0);
+   signal load_blks : unsigned(8 downto 0) := (others => '0');
+   signal load_line : unsigned(8 downto 0) := (others => '0');
+   signal pt_v, pt_flip, pt_32, pt_yuv, pt_wide : std_logic := '0';
+   signal pt_S  : unsigned(10 downto 0) := (others => '0');
+   signal pt_T  : signed(12 downto 0) := (others => '0');
+   signal pt_line, pt_tmem : unsigned(8 downto 0) := (others => '0');
+   signal pt_data : std_logic_vector(63 downto 0) := (others => '0');
+   signal rbase, texWant : unsigned(10 downto 0) := (others => '0');
+   signal texAll, texNext : std_logic;
+   signal unitsNow : unsigned(8 downto 0);
    signal uused, unitsNew, unitsDrawn : unsigned(8 downto 0) := (others => '0');
    signal FBsizeNew : unsigned(11 downto 0);
    signal idxC : unsigned(12 downto 0);
    signal idxZ : unsigned(11 downto 0);
 begin
    -- blocks of 32 bytes for a line, at any alignment; never fewer than its depth needs
-   unitsNew <= resize(shift_right(FBsizeNew, 3), 9) + 2 when (settings_colorImage.FB_size = SIZE_32BIT) else resize(shift_right(FBsizeNew, 4), 9) + 2;
+   unitsNew <= unitsNow when rising_edge(clk1x);
+   unitsNow <= resize(tex_blks(8 downto 0), 9) when (loading_mode = '1' and tex_blks < 255) else to_unsigned(255, 9) when (loading_mode = '1') else
+               resize(shift_right(FBsizeNew, 3), 9) + 2 when (settings_colorImage.FB_size = SIZE_32BIT) else resize(shift_right(FBsizeNew, 4), 9) + 2;
    FBsizeNew <= lineInfo.xEnd - lineInfo.xStart;
+   tex_len  <= to_unsigned(1, 13) when (lineInfo.xEnd < lineInfo.xStart) else resize(FBsizeNew, 13) + 1;
+   tex_blks <= tex_end(22 downto 5) - tex_addr(22 downto 5) + 1;
+   li        <= unpack(lq_out);
    stile     <= settings_tile when rising_edge(clk1x);
    reset_r   <= reset when rising_edge(clk1x);
    yhclose_r <= yhclose when rising_edge(clk1x);
    row_next  <= lineInfo.Y * (settings_colorImage.FB_width_m1 + 1) when rising_edge(clk1x);
-   goLoad    <= startLine and (not allinval) and (not allover) and (not allunder) when rising_edge(clk1x);
    -- offset
    offset_Re <= settings_poly.shade_DrDe(31 downto 9);
    offset_Ge <= settings_poly.shade_DgDe(31 downto 9);
@@ -535,11 +611,11 @@ begin
                      '0' when (settings_scissor.ScissorOdd /= ycur(2)) else
                      '1';
                    
-   calcFBAddr     <= resize(((lineInfo.y * (settings_colorImage.FB_width_m1 + 1)) + lineInfo.xStart) * 1, 26) when (settings_colorImage.FB_size = SIZE_8BIT) else
-                     resize(((lineInfo.y * (settings_colorImage.FB_width_m1 + 1)) + lineInfo.xStart) * 2, 26) when (settings_colorImage.FB_size = SIZE_16BIT) else
-                     resize(((lineInfo.y * (settings_colorImage.FB_width_m1 + 1)) + lineInfo.xStart) * 4, 26);
+   calcFBAddr     <= resize((row_next + lineInfo.xStart) * 1, 26) when (settings_colorImage.FB_size = SIZE_8BIT) else
+                     resize((row_next + lineInfo.xStart) * 2, 26) when (settings_colorImage.FB_size = SIZE_16BIT) else
+                     resize((row_next + lineInfo.xStart) * 4, 26);
    
-   calcZAddr      <= resize(((lineInfo.y * (settings_colorImage.FB_width_m1 + 1)) + lineInfo.xStart) * 2, 26);
+   calcZAddr      <= resize((row_next + lineInfo.xStart) * 2, 26);
    
    -- z values
    poly_dzPix_baseX <= '0' & (not unsigned(settings_poly.zBuffer_DzDx(30 downto 16))) when (settings_poly.zBuffer_DzDx(31) = '1') else '0' & unsigned(settings_poly.zBuffer_DzDx(30 downto 16));
@@ -598,7 +674,6 @@ begin
          if (reset_r = '1') then
             
             polystate <= POLYIDLE;
-            startLine <= '0';
             lw <= (others => '0'); uhead <= (others => '0');
             
          else
@@ -722,14 +797,7 @@ begin
                         lineInfo.xStart              <= minxmx_new;
                         lineInfo.xEnd                <= maxxmx_new;
                         lineInfo.unscrx              <= unscrx_new;
-                        if (loading_mode = '0') then
-                           polystate <= REQUESTFB;
-                        else
-                           startLine <= '1';
-                           if (startLine = '1') then
-                              polystate <= WAITLINE;
-                           end if;
-                        end if;
+                        polystate <= REQUESTFB;
                      end if;
                 
                   end if;
@@ -756,51 +824,66 @@ begin
                when REQUESTFB =>
                   -- the line's values are complete one clock from now
                   if (allinval = '0' and allover = '0' and allunder = '0' and scissorNow = '0') then
-                     polystate <= PUSHLINE;
+                     if (loading_mode = '1') then polystate <= PUSHTEX; else polystate <= PUSHLINE; end if;
                   else
                      polystate <= EVALLINE;
                   end if;
 
+               when PUSHTEX =>
+                  -- a load reads whole words, and up to one past its end when it is not on a word
+                  polystate <= PUSHTEX2;
+                  case (settings_textureImage.tex_size) is
+                     when SIZE_16BIT => tex_addr <= resize(settings_textureImage.tex_base + ((load_linesize + lineInfo.xStart) * 2), 26);
+                     when SIZE_32BIT => tex_addr <= resize(settings_textureImage.tex_base + ((load_linesize + lineInfo.xStart) * 4), 26);
+                     when others     => tex_addr <= resize(settings_textureImage.tex_base + ((load_linesize + lineInfo.xStart) * 1), 26);
+                  end case;
+
+               when PUSHTEX2 =>
+                  polystate <= PUSHTEX3;
+                  case (settings_textureImage.tex_size) is
+                     when SIZE_16BIT => tex_end <= tex_addr + (tex_len & '0') + 15;
+                     when SIZE_32BIT => tex_end <= tex_addr + (tex_len & "00") + 15;
+                     when others     => tex_end <= tex_addr + tex_len + 15;
+                  end case;
+
+               when PUSHTEX3 =>
+                  polystate <= PUSHLINE;
+
                when PUSHLINE =>
                   if (lw - lr < 8 and uused + unitsNew <= 256) then
                      polystate <= EVALLINE;
-                     lq(to_integer(lw(2 downto 0))) <= (info => lineInfo, cvg => (majorx => majorx, minorx => minorx, invalidLine => invalidLine),
-                                                        row => row_next, u => uhead, blks => unitsNew);
                      lw      <= lw + 1;
-                     uhead   <= uhead + unitsNew(7 downto 0);
+                     uhead   <= uhead + unitsNew;
                      FBreq   <= '1';
                      FBaddr  <= calcFBAddr;
                      FBZaddr <= calcZAddr;
                      FBsize  <= FBsizeNew;
-                     FBunit  <= uhead;
+                     FBunit  <= uhead(7 downto 0);
+                     FBtex     <= loading_mode;
+                     FBtexAddr <= tex_addr;
+                     FBtexLast <= tex_addr(22 downto 5) + unitsNew - 1;
                   end if;
 
-               when WAITLINE =>
-                  if (startLine = '0') then
-                     polystate <= EVALLINE;
-                     startLine <= '1';
-                  end if;
-                  
                when POLYFINISH =>
-                  if (startLine = '0' and lw = lr and linestate = LINEIDLE and loadstate = LOADIDLE and pipe_busy = '0' and pipeIn_trigger = '0') then
+                  if (lw = lr and lw = lf and lw = lf9 and linestate = LINEIDLE and loadstate = LOADIDLE and pt_v = '0' and pipe_busy = '0' and pipeIn_trigger = '0') then
                      polystate <= POLYIDLE;
                      poly_done <= '1'; 
                   end if;
             
             end case; -- polystate
             
-            if (loadLineDone = '1') then
-               startLine <= '0';
-            end if;
-            
-            if (startLine = '1' and linestate = LINEIDLE and (allinval = '1' or allover = '1' or allunder = '1' or scissorNow = '1')) then
-               startLine <= '0';
-            end if;
-            
          end if;
       end if;
    end process;
    
+   lq_wr  <= '1' when (reset_r = '0' and polystate = PUSHLINE and lw - lr < 8 and uused + unitsNew <= 256) else '0';
+   lq_in  <= pack((info => lineInfo, cvg => (majorx => majorx, minorx => minorx, invalidLine => invalidLine),
+                   row => row_next, u => uhead(7 downto 0), blks => unitsNew, ta => tex_addr, ux => uhead));
+   iLines : entity mem.dpram
+   generic map (addr_width => 3, data_width => 398)
+   port map (clock_a => clk1x, wren_a => lq_wr, data_a => lq_in, address_a => std_logic_vector(lw(2 downto 0)),
+             clock_b => clk1x, address_b => std_logic_vector(lr(2 downto 0)), q_b => lq_out);
+
    -- drawing
    drawLineDone <= '1' when (linestate = DRAWLINE and settings_otherModes.cycleType = "00" and line_posX = line_endX) else 
                    '1' when (linestate = DRAWLINE and settings_otherModes.cycleType = "01" and settings_poly.lft = '0'and line_posX = line_endX) else 
@@ -930,12 +1013,14 @@ begin
          else
             if (FBdone  = '1') then lf  <= lf  + 1; end if;
             if (FBdone9 = '1') then lf9 <= lf9 + 1; end if;
-            li    <= lq(to_integer(lr(2 downto 0)));
             li_ok <= '0';
-            if (lr /= lf and lr /= lf9) then li_ok <= '1'; end if;
+            if ((lr /= lf and lr /= lf9) or (loading_mode = '1' and lr /= lw)) then li_ok <= '1'; end if;
             uused_new := uused;
             if (polystate = PUSHLINE and lw - lr < 8 and uused + unitsNew <= 256) then uused_new := uused_new + unitsNew; end if;
             if (drawLineDone = '1') then uused_new := uused_new - unitsDrawn; end if;
+            if (loadLineDone = '1') then uused_new := uused_new - load_blks; end if;
+            if (loading_mode = '1' and li_ok = '1' and loadstate = LOADIDLE) then lr <= lr + 1; li_ok <= '0'; end if;
+            if (polystate = POLYIDLE) then texGot <= uhead; elsif (TextureBlock = '1') then texGot <= texGot + 1; end if;
             uused <= uused_new;
 
             
@@ -950,7 +1035,7 @@ begin
                      end if;
                   end if;
                
-                  if (li_ok = '1') then
+                  if (li_ok = '1' and loading_mode = '0') then
                      lr         <= lr + 1;
                      li_ok      <= '0';
                      unitsDrawn <= li.blks;
@@ -1234,15 +1319,19 @@ begin
    
    load_linesize <= lineInfo.Y * (('0' & settings_textureImage.tex_width_m1) + 1) when rising_edge(clk1x);
    
-   load_tbase_mul <= stile.Tile_line * unsigned(load_T_corrected);
-   load_tbase     <= load_tbase_mul(8 downto 0) + stile.Tile_TmemAddr;
+   load_tbase_mul <= pt_line * unsigned(pt_T);
+   load_tbase     <= load_tbase_mul(8 downto 0) + pt_tmem;
    
    -- todo: sorting required?
-   load_tmemAddr0 <= (load_tbase & "00") + (load_s_shifted(10 downto 2) & "0" & load_s_shifted(0));
+   load_tmemAddr0 <= (load_tbase & "00") + (pt_S(10 downto 2) & "0" & pt_S(0));
 
    
-   TextureReqRAMaddr <= load_MemAddr;
-   TextureReqRAMPtr  <= TextureReqRAM_index when (loadstate = LOADRAM or memAdvance = 2) else (TextureReqRAM_index + 1);
+   TextureReqRAMPtr  <= rbase(9 downto 0) when (loadstate = LOADRAM) else TextureReqRAM_index(9 downto 0) when (memAdvance = 2) else (TextureReqRAM_index(9 downto 0) + 1);
+
+   -- the word two on is read next; it is there, or the whole line is
+   texWant <= rbase + 2 when (loadstate = LOADRAM) else TextureReqRAM_index + 2;
+   texAll  <= '1' when (texGot - load_line < 256) else '0';
+   texNext <= '1' when (texAll = '1' or (texGot & "00") - texWant - 1 < 1024) else '0';
    
    load_Ram0Addr <= load_tmemAddr0(10 downto 1) & '1';
 
@@ -1260,21 +1349,21 @@ begin
                           TextureRAMData_1(15 downto  0) & TextureReqRAMData(63 downto 16) when (load_MemAddr(2 downto 0) = "110") else 
                           TextureRAMData_1( 7 downto  0) & TextureReqRAMData(63 downto  8);
    
-   load_Ram0Data <= TextureRAMDataMuxed(63 downto 56) & TextureRAMDataMuxed(47 downto 40) when (stile.Tile_format = FORMAT_YUV) else 
-                    TextureRAMDataMuxed(63 downto 48) when (load_T_corrected(0) = '0' or settings_textureImage.tex_size = SIZE_32BIT) else 
-                    TextureRAMDataMuxed(31 downto 16);
+   load_Ram0Data <= pt_data(63 downto 56) & pt_data(47 downto 40) when (pt_yuv = '1') else 
+                    pt_data(63 downto 48) when (pt_T(0) = '0' or pt_32 = '1') else 
+                    pt_data(31 downto 16);
    
-   load_Ram1Data <= TextureRAMDataMuxed(55 downto 48) & TextureRAMDataMuxed(39 downto 32) when (stile.Tile_format = FORMAT_YUV) else 
-                    TextureRAMDataMuxed(47 downto 32) when (load_T_corrected(0) = '0' or settings_textureImage.tex_size = SIZE_32BIT) else 
-                    TextureRAMDataMuxed(15 downto  0);
+   load_Ram1Data <= pt_data(55 downto 48) & pt_data(39 downto 32) when (pt_yuv = '1') else 
+                    pt_data(47 downto 32) when (pt_T(0) = '0' or pt_32 = '1') else 
+                    pt_data(15 downto  0);
    
-   load_Ram2Data <= TextureRAMDataMuxed(31 downto 24) & TextureRAMDataMuxed(15 downto 8) when (stile.Tile_format = FORMAT_YUV) else 
-                    TextureRAMDataMuxed(31 downto 16) when (load_T_corrected(0) = '0' or settings_textureImage.tex_size = SIZE_32BIT) else 
-                    TextureRAMDataMuxed(63 downto 48);
+   load_Ram2Data <= pt_data(31 downto 24) & pt_data(15 downto 8) when (pt_yuv = '1') else 
+                    pt_data(31 downto 16) when (pt_T(0) = '0' or pt_32 = '1') else 
+                    pt_data(63 downto 48);
    
-   load_Ram3Data <= TextureRAMDataMuxed(23 downto 16) & TextureRAMDataMuxed(7 downto 0) when (stile.Tile_format = FORMAT_YUV) else 
-                    TextureRAMDataMuxed(15 downto  0) when (load_T_corrected(0) = '0' or settings_textureImage.tex_size = SIZE_32BIT) else 
-                    TextureRAMDataMuxed(47 downto 32);
+   load_Ram3Data <= pt_data(23 downto 16) & pt_data(7 downto 0) when (pt_yuv = '1') else 
+                    pt_data(15 downto  0) when (pt_T(0) = '0' or pt_32 = '1') else 
+                    pt_data(47 downto 32);
   
    process (clk1x)
    begin
@@ -1282,78 +1371,12 @@ begin
       
          
       
-         TextureReqRAMreq <= '0';
          TextureRamWE     <= (others => '0');
-      
-         if (reset_r = '1') then
-            
-            loadstate <= LOADIDLE;
-            
-         else
-            
-            case (loadstate) is
-            
-               when LOADIDLE =>
-                  if (startLine = '1' and goLoad = '1') then
-                     if (loading_mode = '1') then
-                        TextureReqRAMreq <= '1';
-                        loadstate        <= LOADRAM;
-                     end if;
-                     
-                     load_posX      <= lineInfo.xStart;
-                     load_endX      <= lineInfo.xEnd;
-                     loadTexture_S  <= lineInfo.Texture_S;
-                     loadTexture_T  <= lineInfo.Texture_T;
-                     case (settings_textureImage.tex_size) is
-                        when SIZE_16BIT => load_MemAddr <= resize(settings_textureImage.tex_base + ((load_linesize + lineInfo.xStart) * 2), 26);
-                        when SIZE_32BIT => load_MemAddr <= resize(settings_textureImage.tex_base + ((load_linesize + lineInfo.xStart) * 4), 26);
-                        when others     => load_MemAddr <= resize(settings_textureImage.tex_base + ((load_linesize + lineInfo.xStart) * 1), 26);
-                     end case;
-                     
-                  end if;  
-                    
-               when LOADRAM =>
-                  TextureReqRAM_index <= (others => '0');
-                  if (TextureReqRAMReady = '1') then
-                     loadstate <= LOADRAM2;
-                  end if;
-                  
-               when LOADRAM2 =>
-                  loadstate           <= LOADLINE;
-                  TextureRAMData_1    <= TextureReqRAMData;
-                  if (memAdvance /= 2 or load_MemAddr(2 downto 1) = 3) then 
-                     TextureReqRAM_index <= TextureReqRAM_index + 1;
-                  end if;
-                  if (load_length = 0) then
-                     loadstate <= LOADIDLE;
-                  end if;
-               
-               when LOADLINE =>
-                  load_posX    <= load_posX + spanAdvance;
-                  load_MemAddr <= load_MemAddr + memAdvance;
-                  
-                  TextureRAMData_1    <= TextureReqRAMData;
-                  if (memAdvance /= 2 or load_MemAddr(2 downto 1) = 2) then 
-                     TextureReqRAM_index <= TextureReqRAM_index + 1;
-                  end if;
-                  
-                  if (TextureReqRAM_index /= 31) then
-                     load_MemAddr <= load_MemAddr + memAdvance;
-                  end if;
-                 
-                  if (loadLineDone = '1') then
-                     loadstate <= LOADIDLE;
-                  elsif (TextureReqRAM_index = 31 and (memAdvance /= 2 or load_MemAddr(2 downto 1) = 3)) then
-                     loadstate        <= LOADRAM;
-                     TextureReqRAMreq <= '1';
-                  end if;
-                  
-                  loadTexture_S <= loadTexture_S + (settings_poly.tex_DsDx(31 downto 5) & "00000");
-                  loadTexture_T <= loadTexture_T + (settings_poly.tex_DtDx(31 downto 5) & "00000");
-                  
+         pt_v             <= '0';
+         if (pt_v = '1') then
                   TextureRamAddr  <= load_Ram0Addr(9 downto 2);
                   
-                  if (stile.Tile_format = FORMAT_YUV or (stile.Tile_format = FORMAT_RGBA and settings_textureImage.tex_size = SIZE_32BIT)) then
+                  if (pt_wide = '1') then
                      TextureRam0Data <= load_Ram2Data;
                      TextureRam1Data <= load_Ram0Data;
                      TextureRam2Data <= load_Ram2Data;
@@ -1362,7 +1385,7 @@ begin
                      TextureRam5Data <= load_Ram1Data;
                      TextureRam6Data <= load_Ram3Data;
                      TextureRam7Data <= load_Ram1Data;
-                     if (load_bit3flipped = '1') then
+                     if (pt_flip = '1') then
                         TextureRamWE(0) <= '0';
                         TextureRamWE(1) <= '0';
                         TextureRamWE(2) <= '1';
@@ -1399,8 +1422,77 @@ begin
                      TextureRamWE(6) <= load_Ram0Addr(10);
                      TextureRamWE(7) <= load_Ram0Addr(10);
                   end if;
+         end if;
+      
+         if (reset_r = '1') then
+            
+            loadstate <= LOADIDLE;
+            
+         else
+            
+            case (loadstate) is
+            
+               when LOADIDLE =>
+                  if (li_ok = '1' and loading_mode = '1') then
+                     loadstate      <= LOADRAM;
+                     load_posX      <= li.info.xStart;
+                     load_endX      <= li.info.xEnd;
+                     loadTexture_S  <= li.info.Texture_S;
+                     loadTexture_T  <= li.info.Texture_T;
+                     load_MemAddr   <= li.ta;
+                     load_blks      <= li.blks;
+                     load_line      <= li.ux + li.blks;
+                     rbase          <= li.ux & li.ta(4 downto 3);
+                  end if;
 
+               when LOADRAM =>
+                  TextureReqRAM_index <= rbase;
+                  if (texNext = '1') then
+                     loadstate <= LOADRAM2;
+                  end if;
+
+               when LOADRAM2 =>
+                  loadstate           <= LOADLINE;
+                  TextureRAMData_1    <= TextureReqRAMData;
+                  if (memAdvance /= 2 or load_MemAddr(2 downto 1) = 3) then 
+                     TextureReqRAM_index <= TextureReqRAM_index + 1;
+                  end if;
+                  if (load_length = 0) then
+                     loadstate <= LOADIDLE;
+                  end if;
+               
+               when LOADLINE =>
+                  load_posX    <= load_posX + spanAdvance;
+                  load_MemAddr <= load_MemAddr + memAdvance;
                   
+                  TextureRAMData_1    <= TextureReqRAMData;
+                  if (memAdvance /= 2 or load_MemAddr(2 downto 1) = 2) then 
+                     TextureReqRAM_index <= TextureReqRAM_index + 1;
+                  end if;
+                  
+                  if (memAdvance /= 2 or load_MemAddr(2 downto 1) = 3) then
+                     rbase <= rbase + 1;
+                  end if;
+                 
+                  if (loadLineDone = '1') then
+                     loadstate <= LOADIDLE;
+                  elsif (texNext = '0') then
+                     loadstate        <= LOADRAM;
+                  end if;
+                  
+                  loadTexture_S <= loadTexture_S + (settings_poly.tex_DsDx(31 downto 5) & "00000");
+                  loadTexture_T <= loadTexture_T + (settings_poly.tex_DtDx(31 downto 5) & "00000");
+                  
+                  pt_v    <= '1';
+                  pt_S    <= load_S_shifted;
+                  pt_T    <= load_T_corrected;
+                  pt_flip <= load_bit3flipped;
+                  pt_data <= std_logic_vector(TextureRAMDataMuxed);
+                  pt_line <= stile.Tile_line;
+                  pt_tmem <= stile.Tile_TmemAddr;
+                  pt_yuv  <= '0'; if (stile.Tile_format = FORMAT_YUV) then pt_yuv <= '1'; end if;
+                  pt_32   <= '0'; if (settings_textureImage.tex_size = SIZE_32BIT) then pt_32 <= '1'; end if;
+                  pt_wide <= '0'; if (stile.Tile_format = FORMAT_YUV or (stile.Tile_format = FORMAT_RGBA and settings_textureImage.tex_size = SIZE_32BIT)) then pt_wide <= '1'; end if;
             
             end case; -- loadstate
             

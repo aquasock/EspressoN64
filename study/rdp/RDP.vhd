@@ -172,12 +172,8 @@ architecture arch of RDP is
    signal cmdfifo_nearfull          : std_logic;
    
    -- Texture request ram
-   signal TextureReqRAMreq          : std_logic;
-   signal TextureReqRAMaddr         : unsigned(25 downto 0);
-   signal TextureReqRAMstore        : std_logic := '0';
-   signal TextureReqRAMReady        : std_logic := '0';
    signal TextureReqRAMData         : std_logic_vector(63 downto 0);
-   signal TextureReqRAMPtr          : unsigned(4 downto 0);
+   signal TextureReqRAMPtr          : unsigned(9 downto 0);
    
    -- Framebuffer request
    signal FBreq                     : std_logic;
@@ -194,6 +190,9 @@ architecture arch of RDP is
    signal FBsize                    : unsigned(11 downto 0);
    signal FBunit                    : unsigned(7 downto 0);
    signal FBdone9, FBrdC, FBrdZ, FB9C, FB9Z : std_logic;
+   signal FBtex, TextureBlock, fr_weT : std_logic;
+   signal FBtexAddr, FBfrom : unsigned(25 downto 0);
+   signal FBtexLast : unsigned(17 downto 0);
    signal FBshift                   : integer range 0 to 2;
    signal fr_adr                    : std_logic_vector(8 downto 0);
    signal fr_data                   : std_logic_vector(127 downto 0);
@@ -402,7 +401,6 @@ begin
          RSP2RDP_req         <= '0';
          rdram_request       <= '0';
          sdram_request       <= '0';
-         TextureReqRAMReady  <= '0';
          cmdDDR3copy_We      <= '0';
          error_RDPMEMMUX     <= '0';
          
@@ -588,20 +586,11 @@ begin
             cmdRSPcopy_active <= '0';
          end if;
          
-         if (memState /= MEMIDLE and (TextureReqRAMreq = '1')) then
-            error_RDPMEMMUX <= '1';
-         end if;
-            
          -- memory statemachine
          case (memState) is
          
             when MEMIDLE =>
-               if (TextureReqRAMreq = '1') then
-                  memState          <= WAITTEXTUREDATA;
-                  rdram_request     <= '1';
-                  rdram_address     <= "00" & TextureReqRAMaddr;
-                  rdram_burstcount  <= to_unsigned(32, 10);
-               elsif (DPC_STATUS_freeze = '0' and cmdfifo_nearfull = '0' and commandReqData = '1' and cmdDDR3copy_active = '0' and cmdRSPcopy_active = '0' and cmdfifo_wr_1 = '0' and DPC_STATUS_dma_busy = '1') then
+               if (DPC_STATUS_freeze = '0' and cmdfifo_nearfull = '0' and commandReqData = '1' and cmdDDR3copy_active = '0' and cmdRSPcopy_active = '0' and cmdfifo_wr_1 = '0' and DPC_STATUS_dma_busy = '1') then
                   if (DPC_CURRENT < DPC_END) then
                      memState          <= WAITCOMMANDDATA;
                      commandRAMMux     <= DPC_STATUS_xbus_dmem_dma;
@@ -630,12 +619,8 @@ begin
                   cmdDDR3copy_Addr   <= (others => '0');
                end if;
                
-            when WAITTEXTUREDATA =>
-               if (rdram_done = '1') then
-                  TextureReqRAMReady   <= '1';
-                  memState             <= MEMIDLE;
-               end if;            
-               
+            when WAITTEXTUREDATA => memState <= MEMIDLE;
+
             when WAITFBDATA => memState <= MEMIDLE;
 
          end case;
@@ -653,8 +638,6 @@ begin
             RDRAM_fillAddr <= (others => '0');
             if (memState = WAITCOMMANDDATA) then
                commandRAMstore <= '1';
-            elsif (memState = WAITTEXTUREDATA) then
-               TextureReqRAMstore <= '1';            
             elsif (memState = WAITFBDATA and rdram_finished = '0') then
                FBRAMstore        <= '1';
                RDRAM_fillAddr(9) <= FBoddSaved;
@@ -668,7 +651,6 @@ begin
          
          if (rdram_done = '1') then
             commandRAMstore    <= '0';
-            TextureReqRAMstore <= '0';
             FBRAMstore         <= '0';
             FBRAMstoreZ        <= '0';
          end if;
@@ -799,26 +781,29 @@ begin
    settings_tile.Tile_maskS    <= unsigned(tileSettings_RdData( 7 downto  4));
    settings_tile.Tile_shiftS   <= unsigned(tileSettings_RdData( 3 downto  0));
    
-   iTextureReceiveRAM: entity mem.dpram
-   generic map 
-   ( 
-      addr_width  => 5,
-      data_width  => 64
+   -- 8 KB, a ring of 256 blocks as the framebuffer's lines have
+   iTextureReceiveRAM: entity mem.dpram_dif
+   generic map
+   (
+      addr_width_a => 9,
+      data_width_a => 128,
+      addr_width_b => 10,
+      data_width_b => 64
    )
    port map
    (
-      clock_a     => clk2x,
-      address_a   => std_logic_vector(RDRAM_fillAddr(4 downto 0)),
-      data_a      => byteswap64(ddr3_DOUT),
-      wren_a      => (ddr3_DOUT_READY and TextureReqRAMstore),
-      
+      clock_a     => clk1x,
+      address_a   => fr_adr,
+      data_a      => byteswap64(fr_data(127 downto 64)) & byteswap64(fr_data(63 downto 0)),
+      wren_a      => fr_weT,
+
       clock_b     => clk1x,
-      address_b   => std_logic_vector(textureReqRAMPtr),
+      address_b   => std_logic_vector(TextureReqRAMPtr),
       data_b      => 64x"0",
       wren_b      => '0',
       q_b         => TextureReqRAMData
    );
-   
+
    iRDP_raster : entity work.RDP_raster
    port map
    (
@@ -843,11 +828,12 @@ begin
       loading_mode            => poly_loading_mode,
       poly_done               => poly_done,
       
-      TextureReqRAMreq        => TextureReqRAMreq,   
-      TextureReqRAMaddr       => TextureReqRAMaddr,  
       TextureReqRAMPtr        => TextureReqRAMPtr,   
       TextureReqRAMData       => TextureReqRAMData,  
-      TextureReqRAMReady      => TextureReqRAMReady, 
+      TextureBlock            => TextureBlock,
+      FBtex                   => FBtex,
+      FBtexAddr               => FBtexAddr,
+      FBtexLast               => FBtexLast,
       
       TextureRamAddr          => TextureRamAddr, 
       TextureRam0Data         => TextureRam0Data,
@@ -980,14 +966,17 @@ begin
    FB9Z    <= read9 and (settings_otherModes.zCompare or settings_otherModes.zUpdate) when (settings_otherModes.cycleType(1) = '0') else '0';
    FBshift <= 0 when (settings_colorImage.FB_size = SIZE_8BIT or settings_colorImage.FB_size = SIZE_4BIT) else 1 when (settings_colorImage.FB_size = SIZE_16BIT) else 2;
 
+   FBfrom  <= FBtexAddr when (FBtex = '1') else FB_req_addr;
+   TextureBlock <= fr_weT and fr_adr(0);
+
    iRDP_fetch : entity work.RDP_fetch
    port map
    (
-      clk1x => clk1x, reset => reset, req => FBreq, addrC => FB_req_addr, addrZ => FB_reqZ_addr, sizeM1 => FBsize, sizeShift => FBshift, unitno => FBunit,
+      clk1x => clk1x, reset => reset, req => FBreq, addrC => FBfrom, texture => FBtex, texLast => FBtexLast, addrZ => FB_reqZ_addr, sizeM1 => FBsize, sizeShift => FBshift, unitno => FBunit,
       readC => FBrdC, readZ => FBrdZ, nineC => FB9C, nineZ => FB9Z, done => FBdone, done9 => FBdone9,
       fb_room => fb_room, fb_put => fb_put, fb_adr => fb_adr, fb_have => fb_have, fb_data => fb_data, fb_take => fb_take,
       n9_room => n9_room, n9_put => n9_put, n9_adr => n9_adr, n9_count => n9_count, n9_have => n9_have, n9_data => n9_data,
-      ram_adr => fr_adr, ram_data => fr_data, ram_weC => fr_weC, ram_weZ => fr_weZ,
+      ram_adr => fr_adr, ram_data => fr_data, ram_weT => fr_weT, ram_weC => fr_weC, ram_weZ => fr_weZ,
       ram9_adr => fr9_adr, ram9_data => fr9_data, ram9_weC => fr9_weC, ram9_weZ => fr9_weZ
    );
 

@@ -102,7 +102,7 @@ module n64_mem (
     async_queue #(.W(18), .N(4), .SPARE(3)) fq (
         .wclk(clk2x), .put(fb_put), .din(fb_adr), .room(fb_room),
         .rclk(pclk), .rrst(prst), .have(f_have), .take(f_take), .dout(f_out));
-    async_queue #(.W(256), .N(5), .SPARE(1)) fr (
+    async_queue #(.W(256), .N(4), .SPARE(1)) fr (
         .wclk(pclk), .put(x_rvalid && kind), .din(x_rdata), .room(),
         .rclk(clk2x), .rrst(1'b0), .have(fb_have), .take(fb_take), .dout(fb_data));
 
@@ -120,7 +120,9 @@ module n64_mem (
     // whose each answer is
     (* ram_style = "distributed" *) reg kinds [0:63];
     reg  [5:0]  kw = 6'd0, kr = 6'd0;
-    wire        kind = kinds[kr];
+    wire [5:0]  krn = kr + x_rvalid;
+    reg         kind = 1'b0;                   // the next answer's: written long before it comes
+    always @(posedge pclk) kind <= kinds[krn];
     always @(posedge pclk)
         if (prst) begin kw <= 6'd0; kr <= 6'd0; end
         else begin

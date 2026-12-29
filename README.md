@@ -70,11 +70,13 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   interpreter of [mupen64plus-core](https://github.com/mupen64plus/mupen64plus-core),
   with `prof_ins` called for each instruction and `prof_data` for each access;
   `sum.py` turns the counts into a share of a real CPU.
-- `study/rdp/` is an RDP that reads up to eight lines of the framebuffer ahead and keeps its
-  ninth bits in an SDRAM chip of their own (`RDP_fetch.vhd`, `n64_nine.v`).
+- `study/rdp/` is an RDP that reads up to eight lines of the framebuffer or of a texture ahead
+  and keeps its ninth bits in an SDRAM chip of their own (`RDP_fetch.vhd`, `n64_nine.v`).
   `play.sh new|old|mister FRAME.rdp...` counts the ticks it, the one before it and MiSTer's
   need for a frame, in simulation; `compare.py` says whether the first two leave the same
   memory. `record.c` keeps such frames from a cartridge of your own; none are here.
+  `build.sh SEED...` routes the console with it, for timing only as `study/console/`;
+  `check_test.sh` compares the DDR3's read checker changed there with the one in `rtl/ddr3/`.
 
 `fpga/apicula/pll_clocks.patch`, for `apycula/chipdb.py`, links seven more PLL outputs to
 the global clock networks, so that six clocks from two PLLs reach them at once. The
