@@ -2,11 +2,18 @@
 // Plays one frame's RDP commands, as study/rdp/record.c keeps them, on the console of
 // rtl/gowin/n64_sys.v, and counts the ticks until the RDP's full sync. The console boots
 // boot/hello.s first; then the frame's memory is put in the RDRAM and the RDP is started.
-//   RDP=FRAME.rdp OUT=NAME sim hello.z64      LATE, the DDR3's answer in PCLK; P, clk1x's period (900/P MHz)
-// It leaves OUT.mem, the 8 MB and then the ninth bits, and OUT.ppm, the picture.
+//   RDP=FRAME.rdp OUT=NAME sim hello.z64      P, clk1x's period (900/P MHz)
+// Meanwhile the console shows the frame's own picture, 60 fields a second, and the HDMI port reads it back:
+// VI=0 leaves out both, PIC=0 the HDMI port's. The DDR3 is as slow as rtl/ddr3/ddr3_ctl.v makes it, or
+// answers LATE PCLK after a request. The RDP starts with a field's first line.
+// With SHOW set it goes on for three fields more, until the port shows what was drawn: see shown.py.
+// It leaves OUT.mem, the 8 MB and then the ninth bits, OUT.ppm, the picture, and OUT.hdmi.ppm, the port's.
 // With OLD defined it is for the console whose ninth bits are in the DDR3.
 #include "Vn64_sys.h"
 #include "Vn64_sys___024root.h"
+#ifndef OLD
+#include "Vddr3_time.h"
+#endif
 #include "verilated.h"
 #include <cstdio>
 #include <cstdlib>
@@ -49,7 +56,15 @@ int main(int argc, char** argv) {
     // 64 KB after it, which reads past its end come from (a boot code clears with them);
     // the simulated one (elab.sh, SIMU=1) mostly skips it: --dirty leaves out that clearing.
     for (size_t i = 0; i < 16 << 20; i++) ddr[i] = i < (8 << 20) + (64 << 10) && !dirty ? 0 : rand();
-    std::deque<u8> out; const char* RDPF = getenv("RDP"); if (!RDPF || !loadrdp(RDPF)) return 3; const u64 LIM = getenv("LIM") ? atol(getenv("LIM")) : 12000000; if (strstr(RDPF, "/pd")) CB = 0x670000; const u64 START = 300000; const u64 P = getenv("P") ? atoi(getenv("P")) : 20, EP = 12; const u64 LATE = getenv("LATE") ? atoi(getenv("LATE")) : 24; const char* OUT = getenv("OUT") ? getenv("OUT") : "frame";
+    std::deque<u8> out; const char* RDPF = getenv("RDP"); if (!RDPF || !loadrdp(RDPF)) return 3; const u64 LIM = getenv("LIM") ? atol(getenv("LIM")) : 12000000; if (strstr(RDPF, "/pd")) CB = 0x670000; const u64 START = 300000; const u64 P = getenv("P") ? atoi(getenv("P")) : 20, EP = 12; const u64 LATE = getenv("LATE") ? atoi(getenv("LATE")) : 24; 
+#ifdef OLD
+    const bool REAL = false,
+    #define CTLACT 0
+#else
+    const bool REAL = !getenv("LATE"),
+    #define CTLACT ctl.n_act
+#endif
+        VI = !getenv("VI") || atoi(getenv("VI")), PIC = VI && (!getenv("PIC") || atoi(getenv("PIC"))); u64 nreq[3] = {}, act0 = 0; const char* OUT = getenv("OUT") ? getenv("OUT") : "frame";
     if (serial) {
         u32 sum = 0; for (u8 b : rom) sum += b;
         for (char c : std::string("N64R")) out.push_back(c);
@@ -61,12 +76,18 @@ int main(int argc, char** argv) {
     struct R { u64 at; u32 a; }; std::deque<R> rd; u64 np = 0, ns = 0; int refresh = 0;
     int tb = 0, td = 0; u32 tw = 0; int bb = 0, bd = 0; u8 bv = 0; bool stop = false;
     t->rx = 1; t->prst = 1; t->x_ready = 0;
+    // the video's clock: 773 pixels of 4 and 263 lines 60 times a second, 48.8 MHz; at the port 25 MHz
+    const double VP = 900 / 48.79; double vnext = 0; bool vbw = true, sync = false; std::vector<u8> hp; bool hvs = true; int hframes = 0, vfields = 0;
+#ifndef OLD
+    Vddr3_time ctl; ctl.rst = 1;
+    #define VR(x) r->n64_sys__DOT__n64__DOT__ivi__DOT__vi_##x
+#endif
     #define M(x) (unsigned)r->n64_sys__DOT__mem__DOT__##x
     #define X(x) (unsigned)r->n64_sys__DOT__n64__DOT__imemorymux__DOT__##x
     long trace = getenv("TRACE") ? atol(getenv("TRACE")) : 0;
     for (u64 k = 0; !stop && k < us * 900; k++) {
-        bool e1 = k % P == 0, e93 = e1, e2 = e1, ev = e1, es = k % 18 == 7, ep = k % EP == 4;
-        if (!(e1 | e93 | e2 | ev | es | ep)) continue;
+        bool e1 = k % P == 0, e93 = e1, e2 = e1, ev = k >= vnext, eo = k % 36 == 9, es = k % 18 == 7, ep = k % EP == 4;
+        if (!(e1 | e93 | e2 | ev | es | ep | eo)) continue; if (ev) vnext += VP;
         bool V = t->x_valid && t->x_ready, W = t->x_we; u32 A = t->x_addr, M = t->x_wmask; u32 D[8]; memcpy(D, &t->x_wdata, 32); bool TX = t->tx;
         if (e1 && trace > 0) {
             if (X(mem_request)) fprintf(stderr, "%.3f ask %c %08x\n", k / 900.0, X(mem_rnw) ? 'R' : 'W', X(mem_address)), trace--;
@@ -82,27 +103,54 @@ int main(int argc, char** argv) {
             }
             hb = t->hblank; vb = t->vblank;
         }
+        if (ev) { if (vbw && !t->vblank) sync = true, vfields++; vbw = t->vblank; }
+#ifndef OLD
+        t->pix = eo;
+        if (eo) { if (t->o_de) { hp.push_back(t->o_rgb >> 16); hp.push_back(t->o_rgb >> 8); hp.push_back(t->o_rgb); }
+            if (!t->o_vs && hvs) { if (hp.size() == 640 * 480 * 3) { hframes++; FILE* o = fopen((std::string(OUT) + ".hdmi.ppm").c_str(), "wb"); fprintf(o, "P6 640 480 255\n"); fwrite(hp.data(), 1, hp.size(), o); fclose(o); } hp.clear(); }
+            hvs = t->o_vs; }
+        if (ep && REAL) { ctl.v = t->x_valid; ctl.we = W; ctl.a = A; ctl.clk = 1; ctl.eval(); ctl.clk = 0; ctl.eval(); }
+#endif
         t->eval();
         if (e1 && !stop) { static int ph = 0; static u64 c = 0, c0 = 0, st[8]; c++;
 static u64 H[8]; if (ph == 1 && R(irdp_raster__DOT__linestate) == 0) { static u64 Q[8][8][32]; Q[R(memstate)][R(irdp_raster__DOT__polystate)][R(irdp_command__DOT__state)]++; struct D { ~D() { for (int a = 0; a < 8; a++) for (int b = 0; b < 8; b++) for (int d = 0; d < 32; d++) if (Q[a][b][d]) printf("Q mem%d poly%d cmd%d %llu\n", a, b, d, Q[a][b][d]); } }; static D dd; }
 if (ph == 1) { static u64 h[8]; static u32 lastc; H[R(irdp_raster__DOT__linestate)]++; h[R(irdp_raster__DOT__linestate)]++; if ((c - c0) % (getenv("EV") ? atoi(getenv("EV")) : 100000) == 0) { fprintf(stderr, "T %llu cur %x mem %u poly %u line", c - c0, (u32)R(dpc_current) & 0xffffff, R(memstate), R(irdp_raster__DOT__polystate)); for (auto& z : h) fprintf(stderr, " %llu", z), z = 0; fprintf(stderr, "\n"); } (void)lastc; }
-            static u64 sd = 0; if (!sd && said.find("Done") != std::string::npos) sd = c + 30000; if (ph == 0 && sd && c >= sd) { fprintf(stderr, "start at %llu\n", c); place(ddr); nines(r, ddr, 0); R(dpc_current) = CB; R(dpc_end) = CB + cm.size() * 4; R(dpc_status_freeze) = 0; R(dpc_status_xbus_dmem_dma) = 0; R(dpc_status_start_gclk) = 1; R(dpc_status_dma_busy) = 1; ph = 1; c0 = c; }
-            else if (ph == 1 && !R(dpc_status_start_gclk)) { printf("%s %llu ticks H %llu %llu %llu %llu %llu %llu %llu H\n", RDPF, c - c0, H[0], H[1], H[2], H[3], H[4], H[5], H[6]); fflush(stdout); ph = 2; c0 = c; }
-            else if (ph == 2 && c - c0 > 3000) { { FILE* o = fopen((std::string(OUT) + ".mem").c_str(), "wb"); fwrite(ddr.data(), 1, 8 << 20, o); nines(r, ddr, o); fclose(o); } shotp(ddr, (std::string(OUT) + ".ppm").c_str()); stop = true; }
+            static u64 sd = 0; if (!sd && said.find("Done") != std::string::npos) sd = c + 30000; if (ph == 0 && sd && c == sd - 25000) { place(ddr);     // what games set for 320x240 or 640x240
+#ifndef OLD
+                if (VI) { VR(origin) = cimg; VR(width) = cwid; VR(ctrl_aa_mode) = 1; VR(h_sync_length) = 3093; VR(v_sync) = 525; VR(hsync_width) = 57; VR(vsync_width) = 5; VR(h_video_start) = 0x6c; VR(h_video_end) = 0x2ec;
+                    VR(v_video_start) = 0x25; VR(v_video_end) = 0x1ff; VR(x_scale_factor) = cwid > 400 ? 0x400 : 0x200; VR(y_scale_factor) = 0x400; VR(ctrl_type) = 2; }
+#endif
+                sync = false; vfields = 0; }
+            if (ph == 0 && sd && c >= sd && (sync ? vfields > (PIC ? 2 : 1) : c > sd + 1000000)) { memset(nreq, 0, sizeof nreq);
+#ifndef OLD
+                act0 = ctl.n_act;
+#endif
+                fprintf(stderr, "start at %llu\n", c); place(ddr); nines(r, ddr, 0); R(dpc_current) = CB; R(dpc_end) = CB + cm.size() * 4; R(dpc_status_freeze) = 0; R(dpc_status_xbus_dmem_dma) = 0; R(dpc_status_start_gclk) = 1; R(dpc_status_dma_busy) = 1; ph = 1; c0 = c; }
+            else if (ph == 1 && !R(dpc_status_start_gclk)) { if (REAL) printf("MEM %s writes %llu reads %llu rows %llu\n", RDPF, nreq[1], nreq[0], (u64)CTLACT - act0); printf("%s %llu ticks H %llu %llu %llu %llu %llu %llu %llu H\n", RDPF, c - c0, H[0], H[1], H[2], H[3], H[4], H[5], H[6]); fflush(stdout); ph = 2; c0 = c; }
+            else if (ph == 2 && c - c0 > (getenv("SHOW") ? 2700000 : 3000)) { { FILE* o = fopen((std::string(OUT) + ".mem").c_str(), "wb"); fwrite(ddr.data(), 1, 8 << 20, o); nines(r, ddr, o); fclose(o); } shotp(ddr, (std::string(OUT) + ".ppm").c_str()); stop = true; }
             else if (ph == 1 && c - c0 > LIM) {  printf("%s stuck at %x\n", RDPF, (unsigned)R(dpc_current)); shotp(ddr, (std::string(OUT) + ".ppm").c_str()); stop = true; } }
         if (ep) {
             np++;
             if (np == 20) t->prst = 0;
+#ifndef OLD
+            if (np == 20) { ctl.rst = 0; r->n64_sys__DOT__pic_off = !PIC; }
+#endif
             if (V) {
                 u64 b = (u64)A * 32; if (b + 32 > ddr.size()) return fprintf(stderr, "past the memory: %llx\n", b), 1;
-                if (W) { for (int i = 0; i < 32; i++) if (!(M >> i & 1)) ddr[b + i] = ((u8*)D)[i]; }
+                nreq[W]++; if (W) { for (int i = 0; i < 32; i++) if (!(M >> i & 1)) ddr[b + i] = ((u8*)D)[i]; }
                 else rd.push_back({np + LATE + (rand() % 8 == 0 ? 6 : 0), A});
             }
             if (np % 590 == 0) refresh = 34;
             if (refresh) refresh--;
-            t->x_ready = !refresh ;
+            t->x_ready = !refresh;
             t->x_rvalid = 0;
-            if (!rd.empty() && rd.front().at <= np) { t->x_rvalid = 1; memcpy(&t->x_rdata, &ddr[(u64)rd.front().a * 32], 32); rd.pop_front(); }
+#ifndef OLD
+            if (REAL) t->x_ready = ctl.r;
+            if (REAL ? ctl.dv : !rd.empty() && rd.front().at <= np) {
+#else
+            if (!rd.empty() && rd.front().at <= np) {
+#endif
+                t->x_rvalid = 1; memcpy(&t->x_rdata, &ddr[(u64)rd.front().a * 32], 32); rd.pop_front(); }
         }
         if (es) {
             ns++;
@@ -128,7 +176,11 @@ if (ph == 1) { static u64 h[8]; static u32 lastc; H[R(irdp_raster__DOT__linestat
             if (ns % 1000000 == 0) fprintf(stderr, "[%llu ms] bus %c %08x cart %07x\n", ns / 50000, X(mem_rnw) ? 'R' : 'W', X(mem_address), M(s_adr));
         }
         if (Verilated::gotFinish()) { printf("stopped by a check\n"); return 4; }
-        t->clk1x = t->clk93 = t->clk2x = t->clkvid = t->sys_clk = t->pclk = 0; t->eval();
+        t->clk1x = t->clk93 = t->clk2x = t->clkvid = t->sys_clk = t->pclk = 0;
+#ifndef OLD
+        t->pix = 0;
+#endif
+        t->eval();
     }
     fprintf(stderr, "\nmemory: st %u s_adr %x rnw %u tog %u seen %u room %u open %u ask %u beats %u; bus %c %08x\n", M(st), M(s_adr), M(s_rnw),
         M(s_tog), M(s_seen), M(c_room), M(open), M(ask), M(beats), X(mem_rnw) ? 'R' : 'W', X(mem_address));

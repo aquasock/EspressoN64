@@ -20,6 +20,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     output wire         x_valid, input wire x_ready, output wire x_we, output wire [24:0] x_addr,
     output wire [255:0] x_wdata, output wire [31:0] x_wmask, input wire x_rvalid, input wire [255:0] x_rdata,
     output wire         hsync, vsync, hblank, vblank, vce, output wire [23:0] rgb,
+    input  wire         pix, output wire o_de, o_hs, o_vs, output wire [23:0] o_rgb,        // for dvi_tx, 25 MHz
     output wire [15:0]  left, right
 );
     // ---- receive a byte
@@ -195,8 +196,23 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         .sdram_reqprocessed(sd_did), .sdram_done(sd_done), .sdram_dataread(sd_r),
         .fb_room(fb_room), .fb_put(fb_put), .fb_adr(fb_adr), .fb_have(fb_have), .fb_data(fb_data), .fb_take(fb_take),
         .load_we(load_we), .load_addr(waddr_l), .load_data(wdata_l), .load_ready(),
+        .p_have(p_have), .p_we(p_we), .p_adr(p_adr), .p_sel(p_sel), .p_dat(p_dat), .p_take(p_take), .p_got(p_got),
         .pclk(pclk), .prst(prst), .x_valid(x_valid), .x_ready(x_ready), .x_we(x_we), .x_addr(x_addr),
         .x_wdata(x_wdata), .x_wmask(x_wmask), .x_rvalid(x_rvalid), .x_rdata(x_rdata));
+
+    // ---- the picture, by way of the DDR3 to the HDMI port
+    wire         p_have, p_we, p_take, p_got;
+    wire [24:0]  p_adr;
+    wire [1:0]   p_sel;
+    wire [63:0]  p_dat;
+`ifdef SIM
+    reg          pic_off = 1'b0;                        // the player's, to see what the picture costs
+`else
+    wire         pic_off = 1'b0;
+`endif
+    n64_pic pic (.clk(clkvid), .hblank(hblank), .vblank(vblank), .ce(vce && !pic_off), .rgb(rgb), .pclk(pclk), .prst(prst),
+        .p_have(p_have), .p_we(p_we), .p_adr(p_adr), .p_sel(p_sel), .p_dat(p_dat), .p_take(p_take), .p_got(p_got), .p_data(x_rdata),
+        .pix(pix), .o_rgb(o_rgb), .o_de(o_de), .o_hs(o_hs), .o_vs(o_vs));
 
     // ---- the debug window: its words, and a byte a clock of them to the serial
     // port's queue once their length is written, faster than the program can

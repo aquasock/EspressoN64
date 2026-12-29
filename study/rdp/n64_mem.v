@@ -7,6 +7,7 @@
 //
 //   DDR3 byte 0000_0000  the DDRAM port, 256 MiB
 //             1000_0000  the SDRAM port, 128 MiB: its cartridge is at 1100_0000
+//             1800_0000  the picture for the HDMI port, n64_pic.v's
 //
 // Everything is decided on clk2x, of which clk1x is every second edge, one
 // thing at a time, so what is written is there for the next read. Two queues
@@ -48,6 +49,12 @@ module n64_mem (
     input  wire [23:0]  load_addr,                      // 64-bit words of the SDRAM
     input  wire [63:0]  load_data,
     output wire         load_ready,
+    // the HDMI port's picture, on pclk: one thing at a time, 32-byte blocks read, 8 bytes written; it goes first
+    input  wire         p_have, p_we,
+    input  wire [24:0]  p_adr,
+    input  wire [1:0]   p_sel,
+    input  wire [63:0]  p_dat,
+    output wire         p_take, p_got,
     // ctrl_glue's port
     input  wire         pclk, prst,
     output wire         x_valid,
@@ -92,7 +99,7 @@ module n64_mem (
     reg          r_take = 1'b0;
     wire [255:0] r_out;
     async_queue #(.W(256), .N(4), .SPARE(1)) rq (
-        .wclk(pclk), .put(x_rvalid && !kind), .din(x_rdata), .room(r_room),
+        .wclk(pclk), .put(x_rvalid && kind == 2'd0), .din(x_rdata), .room(r_room),
         .rclk(clk2x), .rrst(1'b0), .have(r_have), .take(r_take), .dout(r_out));
 
     // the framebuffer's own two; what the first queue holds goes before it, so a block
@@ -115,25 +122,27 @@ module n64_mem (
             if (q_take) f1 <= q_out;
         end
     async_queue #(.W(256), .N(4), .SPARE(1)) fr (
-        .wclk(pclk), .put(x_rvalid && kind), .din(x_rdata), .room(),
+        .wclk(pclk), .put(x_rvalid && kind == 2'd1), .din(x_rdata), .room(),
         .rclk(clk2x), .rrst(1'b0), .have(fb_have), .take(fb_take), .dout(fb_data));
 
     // to the controller, with a register before its port
-    reg          v = 1'b0, ofb = 1'b0;
+    reg          v = 1'b0;
+    reg  [1:0]   ofb = 2'd0;
     reg  [99:0] o = 100'd0;
-    assign c_take = c_have && (!v || x_ready);
-    assign f_take = f_have && !c_have && (!v || x_ready);
+    assign p_take = p_have && (!v || x_ready), p_got = x_rvalid && kind == 2'd2;
+    assign c_take = c_have && !p_have && (!v || x_ready);
+    assign f_take = f_have && !c_have && !p_have && (!v || x_ready);
     always @(posedge pclk)
         if (prst) v <= 1'b0;
         else if (!v || x_ready) begin
-            v <= c_have || f_have; ofb <= !c_have;
-            o <= c_have ? c_out : {1'b0, 5'd0, f_out, 2'd0, 72'd0};
+            v <= p_have || c_have || f_have; ofb <= p_have ? 2'd2 : {1'b0, !c_have};
+            o <= p_have ? {p_we, p_adr, p_sel, 8'hff, p_dat} : c_have ? c_out : {1'b0, 5'd0, f_out, 2'd0, 72'd0};
         end
     // whose each answer is
-    (* ram_style = "distributed" *) reg kinds [0:63];
+    (* ram_style = "distributed" *) reg [1:0] kinds [0:63];
     reg  [5:0]  kw = 6'd0, kr = 6'd0;
     reg  [5:0]  kr1 = 6'd1;                    // kr + 1
-    reg         kind = 1'b0;                   // the next answer's: written long before it comes
+    reg  [1:0]  kind = 2'd0;                   // the next answer's: written long before it comes
     always @(posedge pclk) kind <= x_rvalid ? kinds[kr1] : kinds[kr];
     always @(posedge pclk)
         if (prst) begin kw <= 6'd0; kr <= 6'd0; kr1 <= 6'd1; end

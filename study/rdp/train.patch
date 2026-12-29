@@ -1,0 +1,89 @@
+--- a/rtl/ddr3/wr_core.v
++++ b/rtl/ddr3/wr_core.v
+@@ -2319,13 +2319,16 @@
+     reg [3:0]  vstate = 4'd0, pass_now = 4'd0;
+     reg [63:0] miss = 64'd0;            // lane l at [16l +: 16]: READs not its own
+     reg [31:0] pm;
++    reg [3:0]  near_rv = 4'd0, near_rb = 4'd0;      // one more clock before vstate: 0.9 ns over (EspressoN64)
++    reg        enough = 1'b0;
+     integer pl;
+     always @(posedge clk)
+         for (pl = 0; pl < 4; pl = pl + 1) begin
+             pm = (lane_own[32*pl +: 32] < lag_eval) ? lag_eval - lane_own[32*pl +: 32] : 32'd0;
+-            vstate[pl] <= (tr_reads > 32'd100) && (lag_eval > 32'd50) &&
+-                          (adiff(rv_cnt[32*pl +: 32], tr_reads) <= 32'd2) &&
+-                          (adiff(rb_fall[32*pl +: 32], tr_reads) <= 32'd2);
++            enough <= (tr_reads > 32'd100) && (lag_eval > 32'd50);
++            near_rv[pl] <= adiff(rv_cnt[32*pl +: 32], tr_reads) <= 32'd2;
++            near_rb[pl] <= adiff(rb_fall[32*pl +: 32], tr_reads) <= 32'd2;
++            vstate[pl] <= enough && near_rv[pl] && near_rb[pl];
+             pass_now[pl] <= vstate[pl] && 
+                 // times 100, in LUTs whatever multiplies are mapped to (EspressoN64)
+                 ({10'd0, miss[16*pl +: 16], 6'd0} + {11'd0, miss[16*pl +: 16], 5'd0} +
+@@ -2371,6 +2374,15 @@
+                     snap[64 * al +: 8])
+                     agree[al] = 1'b0;
+         end
++    // the three verdicts a clock later, for the states to read: with the snapshot's pins
++    // chosen, compared and the next state from them in one clock it was up to 2.9 ns over
++    // 50 MHz (EspressoN64). S_FR4 and S_FR5 wait a clock (`seen`) after li or pi moves.
++    reg tgt_ok_r = 1'b0, match_r = 1'b0, agree_r = 1'b0, seen = 1'b0;
++    always @(posedge clk) begin
++        tgt_ok_r <= tgt_ok;
++        match_r <= wnorm == wref && isrot(wref);
++        agree_r <= &agree;
++    end
+ 
+     localparam [5:0] S_IDLE = 6'd0, S_SEND = 6'd1, S_SENT = 6'd2, S_WAIT = 6'd3, S_MODEW = 6'd4,
+                      S_B1 = 6'd5, S_B2 = 6'd6, S_B3 = 6'd7,
+@@ -2463,6 +2475,7 @@
+                 cycles <= 32'd0;
+                 diag <= {4{16'd0, 16'hffff, 16'd0, 16'd0}};
+                 pw <= 5'd0;
++                seen <= 1'b0;
+                 go_mode(3'd0, S_PW2);
+             end
+             // ---- the subroutines
+@@ -2509,15 +2522,20 @@
+                 ftry <= 2'd0;
+                 go_wait(STREAMW, S_FR4);
+             end
+-            S_FR4: if (!tgt_ok) begin
++            S_FR4: if (!seen) seen <= 1'b1;
++            else if (!tgt_ok_r) begin
++                seen <= 1'b0;
+                 err <= 4'd1;
+                 go_mode(3'd0, S_FAIL);
+             end else begin
++                seen <= 1'b0;
+                 pi <= 3'd1;
+                 pc <= 5'd0;
+                 state <= S_FR5;
+             end
+-            S_FR5: if (wnorm == wref && isrot(wref)) begin
++            S_FR5: if (!seen) seen <= 1'b1;
++            else if (match_r) begin
++                seen <= 1'b0;
+                 pc <= 5'd0;
+                 if (pi == 3'd7) begin
+                     if (li == 2'd3) begin
+@@ -2530,16 +2548,18 @@
+                 end else
+                     pi <= pi + 3'd1;
+             end else if (pc == 5'd16) begin
++                seen <= 1'b0;
+                 err <= 4'd2;
+                 go_mode(3'd0, S_FAIL);
+             end else begin
++                seen <= 1'b0;
+                 pc <= pc + 5'd1;
+                 go_send(8'h08, {3'd0, li, pi}, S_FR6);
+             end
+             S_FR6: go_wait(CALW, S_FR5);
+             // every lane's pins agree in eight snapshots CALW apart, as the
+             // probe's calibrate checks over its sessions; else frame again
+-            S_FR8: if (agree != 4'hf) begin
++            S_FR8: if (!agree_r) begin
+                 if (ftry == 2'd3) begin
+                     err <= 4'd2;
+                     go_mode(3'd0, S_FAIL);
