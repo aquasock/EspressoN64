@@ -62,6 +62,8 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   data, to see what this FPGA can do: `check.sh` runs random programs on it beside an
   interpreter and says what misses cost, `speed.sh SEED...` routes it alone. It has no
   floating point, multiplier, divider or system registers.
+- `study/cpu/`: the full CPU, floating point still to come: `check.sh` runs random programs on it and on an
+  interpreter and compares every register write and the memories, `speed.sh SEED...` routes it alone.
 - `study/ddr3/latency.sh` measures how long a read waits in the DDR3 controller.
 - `study/console/build.sh SEED...` builds the console without its RSP and with the CPU on
   a clock of its own, from MiSTer's CPU and RDP cut into shorter steps. It is for timing
