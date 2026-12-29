@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// core.v behind shift registers, for its speed alone
+// cpu.v behind shift registers, for its speed alone
 module harness(input clk, din, output reg dout);
- reg [146:0] sr, ir; reg r1, r2; always @(posedge clk) begin sr<={sr[145:0],din}; ir<=sr; r1<=ir[146]; r2<=r1; end
- wire a,b,c,d,e; wire [31:0] ma,sa,cp; wire [63:0] sd,cd; wire [7:0] be; wire [4:0] rd;
- core u(.clk(clk),.rst(r2),.m_req(a),.m_addr(ma),.m_i(b),.m_v(ir[0]),.m_d(ir[64:1]),.s_we(c),.s_addr(sa),.s_d(sd),.s_be(be),.map_on(ir[65]),.iv(ir[85:66]),.ip(ir[105:86]),.dv(ir[125:106]),.dp(ir[145:126]),.c_v(d),.c_we(e),.c_pc(cp),.c_rd(rd),.c_d(cd));
- reg [245:0] o; reg [30:0] o2; reg [3:0] o3; integer i;
- always @(posedge clk) begin o<={a,b,c,d,e,ma,sa,cp,sd,cd,be,rd}; for(i=0;i<31;i=i+1) o2[i]<=^((o>>(8*i))&8'hff); for(i=0;i<4;i=i+1) o3[i]<=^((o2>>(8*i))&8'hff); dout<=^o3; end
+ parameter SB = 12;
+ reg [399:0] sr, ir; reg r1, r2; always @(posedge clk) begin sr<={sr[398:0],din}; ir<=sr; r1<=ir[399]; r2<=r1; end
+ wire [17:0] ca; wire [255:0] cd; wire [31:0] cm, tp; wire [63:0] td; wire [4:0] tr; wire a,b,c,d,e,f;
+ cpu #(.SB(SB)) u(.clk(clk),.rst(r2),.c_v(a),.c_we(b),.c_a(ca),.c_d(cd),.c_m(cm),.c_r(ir[0]),.m_v(ir[1]),.m_d(ir[257:2]),.m_r(c),.iv_v(ir[258]),.iv_a(ir[276:259]),.iv_rdy(d),.map_on(ir[277]),.iv(ir[297:278]),.ip(ir[317:298]),.dv(ir[337:318]),.dp(ir[357:338]),.t_v(e),.t_we(f),.t_pc(tp),.t_rd(tr),.t_d(td));
+ reg [415:0] o; reg [51:0] o2; reg [6:0] o3; integer i;
+ always @(posedge clk) begin o<={a,b,c,d,e,f,ca,cd,cm,tp,tr,td}; for(i=0;i<52;i=i+1) o2[i]<=^((o>>(8*i))&8'hff); for(i=0;i<7;i=i+1) o3[i]<=^((o2>>(8*i))&8'hff); dout<=^o3; end
 endmodule

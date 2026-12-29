@@ -56,11 +56,13 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
 
 ## The study: how to reach a real console's speed
 
-`study/` holds what log 4 measured. Nothing in it is part of the image that runs.
+`study/` holds what logs 4 and 5 measured. Nothing in it is part of the image that runs.
 
-- `study/core/` is a small integer CPU of nine short steps, to see what this FPGA can do:
-  `check.sh` runs random programs on it beside an interpreter, `speed.sh SEED...` routes
-  it alone. It has no floating point, multiplier, divider or system registers.
+- `study/core/` is a small integer CPU of nine short steps with a second cache for code and
+  data, to see what this FPGA can do: `check.sh` runs random programs on it beside an
+  interpreter and says what misses cost, `speed.sh SEED...` routes it alone. It has no
+  floating point, multiplier, divider or system registers.
+- `study/ddr3/latency.sh` measures how long a read waits in the DDR3 controller.
 - `study/console/build.sh SEED...` builds the console without its RSP and with the CPU on
   a clock of its own, from MiSTer's CPU and RDP cut into shorter steps. It is for timing
   only. The CPU there passed the parts of nemu64-test that the original does.

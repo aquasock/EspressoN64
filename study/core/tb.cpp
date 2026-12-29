@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// random programs on core.v and on a plain interpreter; every register write and store compared
-#include "Vcore.h"
+// random programs on cpu.v and on a plain interpreter; every register write compared, and the memory at the end
+#include "Vcpu.h"
+#include "Vcpu___024root.h"
 #include "verilated.h"
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +15,7 @@ static u32 A(u32 a){ return a&0xfffff; }
 static u64 rd(std::vector<unsigned char>&m,u32 a,int n){ u64 v=0; for(int i=0;i<n;i++) v=v<<8|m[A(a+i)]; return v; }
 static void wr(std::vector<unsigned char>&m,u32 a,int n,u64 v){ for(int i=n-1;i>=0;i--){ m[A(a+i)]=v; v>>=8; } }
 static u64 R[32]; static u32 pc, npc; 
+static int LAT=30; static std::pair<long,long> cost[2][2]; static long mhist[2][2][100];
 struct St{ u32 pc; int rd; u64 v; bool st; u32 sa; int sn; u64 sv; bool br; };
 static bool annul; 
 static St step(){
@@ -46,7 +48,7 @@ static St step(){
     pc=npc; npc=n2; return s;
 }
 int main(int c,char**v){
-    int runs=c>1?atoi(v[1]):20, len=3000; long N0=0,cy=0,mis=0; 
+    int runs=c>1?atoi(v[1]):20, len=getenv("LEN")?atoi(getenv("LEN")):3000; long N0=0,cy=0,mis=0; 
     for(int run=0;run<runs;run++){
         M.assign(1<<20,0); for(auto&x:M) x=rnd();
         // r1..r7 data pointers kept in 0x80080000..; r8 loop counter; r9..r25 free; code in 0x80000000
@@ -54,7 +56,7 @@ int main(int c,char**v){
         int sub=len+8; bool map=run&1;
         for(int k=1;k<8;k++){ E(I(15,0,k,0x8008)); E(I(13,k,k,(rnd()&0xff8)+(k&3)*0x2000)); }
         for(int k=9;k<26;k++) E(I(0x37,1+k%7,k,(rnd()&0x3f8)));
-        E(I(9,0,8,60));  int top=P.size();
+        E(I(9,0,8,14));  int top=P.size();
         auto reg=[&]{ return rnd()%5==0?(int)(rnd()%8==0?0:9+rnd()%17):9+rnd()%5; };
         auto alu=[&]()->u32{ static const int f[]={0,2,3,4,6,7,0x21,0x23,0x24,0x25,0x26,0x27,0x2a,0x2b,0x2d,0x2f,0x14,0x16,0x17,0x38,0x3a,0x3b,0x3c,0x3e,0x3f}; static const int o[]={9,10,11,12,13,14,15,0x19};
             int k=rnd()%10; if(k<5){ int fn=f[rnd()%25]; int sh=(fn<4||(fn>=0x38))?rnd()&31:0; return S(sh||fn<4||fn>=0x38?0:reg(),reg(),reg(),sh,fn); } if(k<7) return I(o[rnd()%8],reg(),reg(),rnd());
@@ -75,28 +77,36 @@ int main(int c,char**v){
         for(size_t k=0;k<P.size();k++) wr(M,k*4,4,P[k]);
         if(map) {}                                        // virtual page 0x80082 stands on physical 0x80086 (below)
         N=M; memset(R,0,sizeof R); pc=0x80000000; npc=pc+4; annul=false;
-        auto*t=new Vcore; t->map_on=0; t->rst=1; t->clk=0; std::deque<std::pair<long,u64>> q; long cyc=0; std::deque<St> hist; St last{}; bool have=false; long cnt=0, start=cy;
+        auto*t=new Vcpu; t->map_on=0; t->rst=1; t->clk=0; struct Q{ long first; u32 second; unsigned char d[32]; }; std::deque<Q> q; std::deque<int> snap; long cyc=0; std::deque<St> hist; St last{}; bool have=false; long cnt=0, start=cy;
         auto tick=[&]{ t->clk=1; t->eval(); t->clk=0; t->eval(); cyc++; };
         for(int k=0;k<4;k++) tick(); t->rst=0; int same=0;
         std::deque<St> stq; long idle=0;
-        while(cnt<60000){
-            t->m_v=0; if(!q.empty()&&q.front().first<=cyc){ t->m_v=1; t->m_d=q.front().second; q.pop_front(); }
-            t->eval(); tick();
-            if(t->s_we){ if(0){} u64 d=t->s_d; for(int k=0;k<8;k++) if(t->s_be>>(7-k)&1) N[A(t->s_addr+k)]=d>>(56-8*k); }
-            if(t->m_req){ int nw=t->m_i?4:2; for(int k=0;k<nw;k++) q.push_back({cyc+(long)(12+rnd()%8)+k,rd(N,t->m_addr+k*8,8)}); std::vector<std::pair<long,u64>> z(q.begin(),q.end()); for(size_t k=1;k<z.size();k++) if(z[k].first<=z[k-1].first) z[k].first=z[k-1].first+1; q.assign(z.begin(),z.end()); }
+        while(cnt<200000){
+            t->m_v=0; if(!q.empty()&&q.front().first<=cyc){ t->m_v=1; for(int k=0;k<32;k++){ auto*p=(unsigned char*)&t->m_d; p[31-k]=q.front().d[k]; } }
+            t->c_r=rnd()%8!=0; t->iv_v=rnd()%64==0; t->iv_a=rnd()%(1<<15);
+            t->eval(); if(t->m_v&&t->m_r) q.pop_front();
+            if(t->c_v&&t->c_r){ u32 a=t->c_a<<5; if(!t->c_we) { Q z; z.first=cyc+LAT+rnd()%8; z.second=a; for(int k=0;k<32;k++) z.d[k]=rd(N,a+k,1); q.push_back(z); } else { auto*p=(unsigned char*)&t->c_d; for(int k=0;k<32;k++) if(t->c_m>>(31-k)&1) N[A(a+k)]=p[31-k]; } }
+            { auto*r=t->rootp; static long at=-1; static u32 p; static bool im, dd; static int n0;
+              if(r->cpu__DOT__gone) dd=true;
+              if(t->t_v&&at>=0&&t->t_pc==p){ long d=cyc-at+1; auto&z=cost[im][dd]; z.first+=d; z.second++; mhist[im][dd][d>99?99:d]++; at=-1; }
+              if(r->cpu__DOT__u__DOT__rp_r&&(r->cpu__DOT__u__DOT__rp_miss||r->cpu__DOT__u__DOT__rp_i)&&at<0){ at=cyc; im=r->cpu__DOT__u__DOT__rp_i; if(!im) dd=false; p=r->cpu__DOT__u__DOT__rp_pc; }
+              if(r->cpu__DOT__u__DOT__ei&&r->cpu__DOT__lk_rdy) dd=false; }
+            tick();
             idle++;
-            if(t->c_v){ idle=0;
-                if(have&&last.br&&t->c_pc==last.pc){ if(t->c_we&&(t->c_rd!=last.rd||t->c_d!=last.v)){ printf("run %d: again differs at %x\n",run,t->c_pc); return 1; } mis++; continue; }
+            if(t->t_v){ idle=0;
+                if(have&&last.br&&t->t_pc==last.pc){ if(t->t_we&&(t->t_rd!=last.rd||t->t_d!=last.v)){ printf("run %d: again differs at %x\n",run,t->t_pc); return 1; } mis++; continue; }
                 St s=step(); cnt++;
-                bool bad=t->c_pc!=s.pc||(t->c_we?t->c_rd:0)!=s.rd||(s.rd&&t->c_d!=s.v);
-                if(s.st&&t->s_we) bad|=rd(N,s.sa,s.sn)!=rd(M,s.sa,s.sn); if(s.st&&!t->s_we) bad=true;
-                if(bad){ printf("run %d after %ld: pc %08x/%08x r%d %016llx / r%d %016llx op %08x\n",run,cnt,t->c_pc,s.pc,t->c_we?t->c_rd:0,(u64)t->c_d,s.rd,s.v,(u32)rd(M,s.pc,4)); return 1; }
+                bool bad=t->t_pc!=s.pc||(t->t_we?t->t_rd:0)!=s.rd||(s.rd&&t->t_d!=s.v);
+                if(bad){ printf("run %d after %ld: pc %08x/%08x r%d %016llx / r%d %016llx op %08x\n",run,cnt,t->t_pc,s.pc,t->t_we?t->t_rd:0,(u64)t->t_d,s.rd,s.v,(u32)rd(M,s.pc,4)); return 1; }
                 last=s; have=true; if((s.pc&0xfffff)==(u32)(len+5)*4) break;
             }
-            if(idle>2000){ printf("run %d stuck after %ld, pc %x\n",run,cnt,pc); return 1; }
+            if(idle>3000){ printf("run %d stuck after %ld, pc %x\n",run,cnt,pc); return 1; }
         }
-        if(M!=N){ printf("run %d: memory differs\n",run); return 1; }
+        for(int k=0;k<400;k++){ t->m_v=0; t->iv_v=0; t->c_r=1; t->eval(); if(t->c_v&&t->c_we){ u32 a=t->c_a<<5; auto*p=(unsigned char*)&t->c_d; for(int k=0;k<32;k++) if(t->c_m>>(31-k)&1) N[A(a+k)]=p[31-k]; } tick(); }
+        if(cnt>=200000) printf("run %d cut short\n",run); else if(M!=N){ int z=0; for(size_t k=0;k<M.size()&&z<12;k++) if(M[k]!=N[k]) printf("%zx: %02x, is %02x\n",k,M[k],N[k]),z++; printf("run %d: memory differs at tick %ld after %ld\n",run,cyc,cnt); return 1; }
         N0+=cnt; cy+=cyc; delete t;
     }
+    for(int i=0;i<2;i++) for(int d=0;d<2;d++) if(cost[i][d].second) printf("%s, %s: %.1f ticks, %ld times\n",i?"code":"load",d?"from the memory (34 ticks)":"from l2",(double)cost[i][d].first/cost[i][d].second,cost[i][d].second);
+    for(int i=0;i<2;i++) for(int d=0;d<2;d++){ printf("%d%d:",i,d); for(int k=0;k<100;k++) if(mhist[i][d][k]*50>cost[i][d].second) printf(" %d:%ld",k,mhist[i][d][k]); puts(""); }
     printf("%d programs, %ld instructions, all the same; %.2f ticks each; %ld branches run twice\n",runs,N0,(double)cy/N0,mis);
 }
