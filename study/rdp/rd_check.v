@@ -211,7 +211,10 @@ module rd_check #(
     // Lane l, pair i at 32l + 8i; the same cycle as dq_r.
     (* syn_preserve = 1, keep = 1 *) reg [127:0] w0_r = 128'd0;
     reg [255:0] dq_b1 = 256'd0, dq_b2 = 256'd0, dq_b3 = 256'd0;
-    reg [3:0]   pins_b1 = 4'd0, pins_b2 = 4'd0, pins_b3 = 4'd0;
+    // whether pin p of lane l is as pin 0, at 8l + p, and a clock later whether all are: both in
+    // one clock was 13.4 ns of 12.8 beside the console
+    reg [31:0]  same_b1 = 32'd0;
+    reg [3:0]   pins_b2 = 4'd0, pins_b3 = 4'd0;
     reg [127:0] pmin_b1 = 128'd0;   // lane l, pair i: least of the pair at 32l + 8i
     reg [47:0]  pidx_b1 = 48'd0;    // and its rotation index at 12l + 3i
     reg [87:0]  qmin_b2 = 88'd0;    // lane l, half h: {idx, least} at 22l + 11h
@@ -220,7 +223,6 @@ module rd_check #(
 
     integer l, i, p;
     reg [7:0] w0, wp, ca, cb;
-    reg       ok;
     reg [10:0] e0, e1, e2, e3, q0, q1;
 
     always @(posedge pclk) begin
@@ -236,13 +238,12 @@ module rd_check #(
         dq_b3 <= dq_b2;
         for (l = 0; l < 4; l = l + 1) begin
             w0 = dq_r[64*l +: 8];
-            ok = 1'b1;
+            same_b1[8*l] <= 1'b1;
             for (p = 1; p < 8; p = p + 1) begin
                 wp = dq_r[64*l + 8*p +: 8];
-                if (wp != ((p % 2) ? ~w0 : w0))
-                    ok = 1'b0;
+                same_b1[8*l + p] <= wp == ((p % 2) ? ~w0 : w0);
             end
-            pins_b1[l] <= ok;
+            pins_b2[l] <= &same_b1[8*l +: 8];
             // first half of the least-rotation search: four pairs
             for (i = 0; i < 4; i = i + 1) begin
                 ca = derot(w0_r[32*l + 8*i +: 8], 2*i);
@@ -251,7 +252,6 @@ module rd_check #(
                 pidx_b1[12*l + 3*i +: 3] <= (cb < ca) ? 2*i + 1 : 2*i;
             end
         end
-        pins_b2 <= pins_b1;
         pins_b3 <= pins_b2;
         for (l = 0; l < 4; l = l + 1) begin
             // second stage: two halves

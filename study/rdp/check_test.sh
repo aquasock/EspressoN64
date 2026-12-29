@@ -3,7 +3,7 @@
 # check_test.sh: the read checker here against rtl/ddr3's, every output at every clock, over 160
 # settings drawn at random, each armed as the training does, sixteen runs at once. Needs iverilog.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here" && git rev-parse --show-toplevel); d=$root/build/rdp/check; mkdir -p "$d"; cd "$d"
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here" && git rev-parse --show-toplevel); d=$root/build/rdp/${DIR:-check}; mkdir -p "$d"; cd "$d"
 sed 's/^module rd_check /module rd_check_old /' "$root/rtl/ddr3/rd_check.v" >old.v
 cat >tb.v <<'V'
 module tb;
@@ -37,6 +37,7 @@ module tb;
                 if (on[k] && $urandom % 16 != 0) begin
                     rv = 4'hf; w = (pipe[k] << r) | (pipe[k] >> (8 - r));
                     for (l = 0; l < 4; l = l + 1) for (p = 0; p < 8; p = p + 1) dq[64*l + 8*p +: 8] = p % 2 ? ~w : w;
+                    if ($urandom % 8 == 0) begin l = $urandom % 256; dq[l] = !dq[l]; end     // one pin wrong
                 end
             end
             right = right + x.total; goods = goods + x.good;
@@ -45,5 +46,6 @@ module tb;
     end
 endmodule
 V
-iverilog -g2012 -o tb tb.v old.v "$here/rd_check.v"; 
+iverilog -g2012 -o tb tb.v old.v "${CHECK:-$here/rd_check.v}"      # CHECK= another one
+
 seq 16 | xargs -P 16 -I{} vvp -n tb +seed={} | grep judged | awk '{c += $1; r += $3; g += $6; b += $10; n++} END {print n " runs: " c " clocks, " r " reads judged, " g " of them good, " b " clocks that differ"; exit b != 0 || n != 16}'
