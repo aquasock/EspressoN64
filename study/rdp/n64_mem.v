@@ -55,6 +55,13 @@ module n64_mem (
     input  wire [1:0]   p_sel,
     input  wire [63:0]  p_dat,
     output wire         p_take, p_got,
+`ifdef SIM
+    // where a CPU's second cache would come in, before all but the picture; only what it takes of the memory's time is
+    // here: its writes write nothing
+    input  wire         u_have, u_we,
+    input  wire [24:0]  u_adr,
+    output wire         u_take, u_got,
+`endif
     // ctrl_glue's port
     input  wire         pclk, prst,
     output wire         x_valid,
@@ -126,17 +133,22 @@ module n64_mem (
         .rclk(clk2x), .rrst(1'b0), .have(fb_have), .take(fb_take), .dout(fb_data));
 
     // to the controller, with a register before its port
+`ifndef SIM
+    wire         u_have = 1'b0, u_we = 1'b0, u_take, u_got;
+    wire [24:0]  u_adr = 25'd0;
+`endif
     reg          v = 1'b0;
     reg  [1:0]   ofb = 2'd0;
     reg  [99:0] o = 100'd0;
+    assign u_take = u_have && !p_have && (!v || x_ready), u_got = x_rvalid && kind == 2'd3;
     assign p_take = p_have && (!v || x_ready), p_got = x_rvalid && kind == 2'd2;
-    assign c_take = c_have && !p_have && (!v || x_ready);
-    assign f_take = f_have && !c_have && !p_have && (!v || x_ready);
+    assign c_take = c_have && !p_have && !u_have && (!v || x_ready);
+    assign f_take = f_have && !c_have && !p_have && !u_have && (!v || x_ready);
     always @(posedge pclk)
         if (prst) v <= 1'b0;
         else if (!v || x_ready) begin
-            v <= p_have || c_have || f_have; ofb <= p_have ? 2'd2 : {1'b0, !c_have};
-            o <= p_have ? {p_we, p_adr, p_sel, 8'hff, p_dat} : c_have ? c_out : {1'b0, 5'd0, f_out, 2'd0, 72'd0};
+            v <= u_have || p_have || c_have || f_have; ofb <= p_have ? 2'd2 : u_have ? 2'd3 : {1'b0, !c_have};
+            o <= p_have ? {p_we, p_adr, p_sel, 8'hff, p_dat} : u_have ? {u_we, u_adr, 2'd0, 8'h00, 64'd0} : c_have ? c_out : {1'b0, 5'd0, f_out, 2'd0, 72'd0};
         end
     // whose each answer is
     (* ram_style = "distributed" *) reg [1:0] kinds [0:63];

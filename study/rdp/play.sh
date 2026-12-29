@@ -3,6 +3,7 @@
 # play.sh new|old|mister FRAME.rdp...: ticks the RDP needs for frames that record.c kept, in simulation:
 # of the RDP here, of study/console's, whose ninth bits are in the DDR3, or of MiSTer's as it is.
 # After measure/setup.sh and boot/build.sh for build/hello.z64. JOBS=12 frames at once; LIM ticks at most.
+# TRACES=DIR has a CPU beside the RDP, from DIR/FRAME.cpu.
 # What each leaves is in build/rdp/KIND/; compare.py says whether two kinds left the same.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); source "$root/tools/env.sh"; export PATH=$OSS_CAD_SUITE/bin:$PATH
@@ -26,5 +27,5 @@ if [[ ! -x $d/sim || -n $(find "$here" "$root/rtl" -newer "$d/sim" -name '*.[vch
     verilator --cc --exe --build -j 12 -O3 --x-assign 0 --x-initial 0 -Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN --no-assert -DSIM --Mdir obj \
         --top-module ${two_top:-n64_sys} -CFLAGS "-O2 -march=native $([[ $kind != old ]] || echo -DOLD)" -o "$d/sim" "$here/$cpp.vlt" "$here/$cpp.cpp" ${lib:-} n64top.v $ver >build.log 2>&1 || { grep -i error build.log | head; exit 1; }
 fi
-cd "$d"; export LIM=${LIM:-9000000} EV=1000000000 kind
-printf '%s\n' $frames | xargs -P "${JOBS:-12}" -I{} sh -c 'n=$(basename {} .rdp); RDP={} OUT=$n ./sim ../../hello.z64 pif.hex 2>/dev/null | grep -aoE "[0-9]+ ticks|stuck.*|sdram:.*|.* ran over|.* came late|writes .*" | sed "s/^/$n /"' | sort | tee ticks.txt
+cd "$d"; export TRACES=${TRACES:-} LIM=${LIM:-9000000} EV=1000000000 kind
+printf '%s\n' $frames | xargs -P "${JOBS:-12}" -I{} sh -c 'n=$(basename {} .rdp); RDP={} OUT=$n ${TRACES:+env CPU=$TRACES/$n.cpu} ./sim ../../hello.z64 pif.hex 2>/dev/null | grep -aoE "[0-9]+ ticks|stuck.*|sdram:.*|.* ran over|.* came late|(reads|writes) .*" | sed "s/^/$n /"' | sort | tee ticks.txt

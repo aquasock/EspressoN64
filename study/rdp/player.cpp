@@ -7,6 +7,11 @@
 // VI=0 leaves out both, PIC=0 the HDMI port's. The DDR3 is as slow as rtl/ddr3/ddr3_ctl.v makes it, or
 // answers LATE PCLK after a request. The RDP starts with a field's first line.
 // With SHOW set it goes on for three fields more, until the port shows what was drawn: see shown.py.
+// With CPU=TRACE.cpu, from cpu_trace.c, a CPU of CPUMHZ (70) asks for what the game's did while the RDP drew:
+// it waits for each line it reads, 70 ns longer than the memory takes, and for its writes when 16 are waiting (CPUQ).
+// A write to a line that waits joins it. They go out together, once 12 wait (CPUGO), 2 us have gone or a read wants
+// one of the lines, no more than the queue holds and then not for 40 PCLK; other reads go before them.
+// It begins with the RDP and never idles; the trace goes round.
 // It leaves OUT.mem, the 8 MB and then the ninth bits, OUT.ppm, the picture, and OUT.hdmi.ppm, the port's.
 // With OLD defined it is for the console whose ninth bits are in the DDR3.
 #include "Vn64_sys.h"
@@ -73,6 +78,10 @@ int main(int argc, char** argv) {
         for (u8 b : rom) out.push_back(b);
     } else memcpy(&ddr[0x11000000], rom.data(), rom.size());
     if (ask) out.push_back('?');
+    // the CPU: `due`, its time, in the simulation's 900 to the us; it stands still while a read is out
+    struct EV { u32 gap, a, ns; }; std::vector<EV> tr; if (const char* n = getenv("CPU")) { FILE* g = fopen(n, "rb"); if (!g) return perror(n), 2; EV e; while (fread(&e, 12, 1, g) == 1) tr.push_back(e); fclose(g); }
+    const double CT = 900. / (getenv("CPUMHZ") ? atof(getenv("CPUMHZ")) : 70), CX = 0.035 * 900; size_t ci = 0; double due = 0, cq0 = 0; bool crd = false, cwait = false, con = false, cgo = false; u32 cadr = 0; size_t cgrp = 0; u64 cpause = 0; const size_t CQ = getenv("CPUQ") ? atoi(getenv("CPUQ")) : 16, CGO = getenv("CPUGO") ? atoi(getenv("CPUGO")) : 12; std::deque<std::pair<double, u32>> cw;
+    u64 crn = 0, cwn = 0, cmg = 0; double clat = 0, cns = 0, cbeg = 0, cend = 0;
     struct R { u64 at; u32 a; }; std::deque<R> rd; u64 np = 0, ns = 0; int refresh = 0;
     int tb = 0, td = 0; u32 tw = 0; int bb = 0, bd = 0; u8 bv = 0; bool stop = false;
     t->rx = 1; t->prst = 1; t->x_ready = 0;
@@ -111,7 +120,29 @@ int main(int argc, char** argv) {
             hvs = t->o_vs; }
         if (ep && REAL) { ctl.v = t->x_valid; ctl.we = W; ctl.a = A; ctl.clk = 1; ctl.eval(); ctl.clk = 0; ctl.eval(); }
 #endif
+#ifndef OLD
+        bool ut = ep && t->u_have && t->u_take, ug = ep && t->u_got;
+#endif
         t->eval();
+#ifndef OLD
+        if (ep && !tr.empty()) {
+            if (ut) { if (t->u_we) { cw.pop_front(); cgrp++; } else cwait = false; }
+            if (ug) { crd = false; clat += k + CX - cq0; due = k + CX; }
+            while (con && !crd) {                           // its events that are due
+                double at = due + tr[ci].gap * CT; u32 l = tr[ci].a & 0x3ffff; if (at > k) break;
+                auto in = cw.begin(); while (in != cw.end() && in->second != l) in++;
+                if (tr[ci].a >> 31) {
+                    if (in == cw.end()) { if (cw.size() >= CQ) { due = k - tr[ci].gap * CT; break; } cw.push_back({at + CX, l}); cwn++; } else cmg++;
+                } else { crn++; crd = cwait = true; cq0 = at; cadr = l; }
+                due = at; cns += ci ? tr[ci].ns - tr[ci - 1].ns : 0; if (++ci == tr.size()) ci = 0;
+            }
+            bool own = false; if (cwait) for (auto& w : cw) own |= w.second == cadr;
+            if (cw.empty() || (cgrp >= CQ && !own)) { if (cgo) cpause = np + 40; cgo = false; cgrp = 0; }
+            else if (own || (np >= cpause && (cw.size() >= CGO || k > cw.front().first + 1800))) cgo = true;
+            if (cwait && !own && k >= cq0 + CX) t->u_have = 1, t->u_we = 0, t->u_adr = cadr;
+            else { t->u_have = cgo && cw.front().first <= k; if (t->u_have) t->u_we = 1, t->u_adr = cw.front().second; }
+        }
+#endif
         if (e1 && !stop) { static int ph = 0; static u64 c = 0, c0 = 0, st[8]; c++;
 static u64 H[8]; if (ph == 1 && R(irdp_raster__DOT__linestate) == 0) { static u64 Q[8][8][32]; Q[R(memstate)][R(irdp_raster__DOT__polystate)][R(irdp_command__DOT__state)]++; struct D { ~D() { for (int a = 0; a < 8; a++) for (int b = 0; b < 8; b++) for (int d = 0; d < 32; d++) if (Q[a][b][d]) printf("Q mem%d poly%d cmd%d %llu\n", a, b, d, Q[a][b][d]); } }; static D dd; }
 if (ph == 1) { static u64 h[8]; static u32 lastc; H[R(irdp_raster__DOT__linestate)]++; h[R(irdp_raster__DOT__linestate)]++; if ((c - c0) % (getenv("EV") ? atoi(getenv("EV")) : 100000) == 0) { fprintf(stderr, "T %llu cur %x mem %u poly %u line", c - c0, (u32)R(dpc_current) & 0xffffff, R(memstate), R(irdp_raster__DOT__polystate)); for (auto& z : h) fprintf(stderr, " %llu", z), z = 0; fprintf(stderr, "\n"); } (void)lastc; }
@@ -121,12 +152,12 @@ if (ph == 1) { static u64 h[8]; static u32 lastc; H[R(irdp_raster__DOT__linestat
                     VR(v_video_start) = 0x25; VR(v_video_end) = 0x1ff; VR(x_scale_factor) = cwid > 400 ? 0x400 : 0x200; VR(y_scale_factor) = 0x400; VR(ctrl_type) = 2; }
 #endif
                 sync = false; vfields = 0; }
-            if (ph == 0 && sd && c >= sd && (sync ? vfields > (PIC ? 2 : 1) : c > sd + 1000000)) { memset(nreq, 0, sizeof nreq);
+            if (ph == 0 && sd && c >= sd && (sync ? vfields > (PIC ? 2 : 1) : c > sd + 1000000)) { memset(nreq, 0, sizeof nreq); con = !tr.empty(); due = cbeg = k;
 #ifndef OLD
                 act0 = ctl.n_act;
 #endif
                 fprintf(stderr, "start at %llu\n", c); place(ddr); nines(r, ddr, 0); R(dpc_current) = CB; R(dpc_end) = CB + cm.size() * 4; R(dpc_status_freeze) = 0; R(dpc_status_xbus_dmem_dma) = 0; R(dpc_status_start_gclk) = 1; R(dpc_status_dma_busy) = 1; ph = 1; c0 = c; }
-            else if (ph == 1 && !R(dpc_status_start_gclk)) { if (REAL) printf("MEM %s writes %llu reads %llu rows %llu\n", RDPF, nreq[1], nreq[0], (u64)CTLACT - act0); printf("%s %llu ticks H %llu %llu %llu %llu %llu %llu %llu H\n", RDPF, c - c0, H[0], H[1], H[2], H[3], H[4], H[5], H[6]); fflush(stdout); ph = 2; c0 = c; }
+            else if (ph == 1 && !R(dpc_status_start_gclk)) { if (con) { con = false; cend = k; printf("CPU %s reads %llu writes %llu joined %llu wait %.0f ns, %.0f%% of a real one\n", RDPF, crn, cwn, cmg, clat / crn / .9, cns / ((cend - cbeg) / .9) * 100); } if (REAL) printf("MEM %s writes %llu reads %llu rows %llu\n", RDPF, nreq[1], nreq[0], (u64)CTLACT - act0); printf("%s %llu ticks H %llu %llu %llu %llu %llu %llu %llu H\n", RDPF, c - c0, H[0], H[1], H[2], H[3], H[4], H[5], H[6]); fflush(stdout); ph = 2; c0 = c; }
             else if (ph == 2 && c - c0 > (getenv("SHOW") ? 2700000 : 3000)) { { FILE* o = fopen((std::string(OUT) + ".mem").c_str(), "wb"); fwrite(ddr.data(), 1, 8 << 20, o); nines(r, ddr, o); fclose(o); } shotp(ddr, (std::string(OUT) + ".ppm").c_str()); stop = true; }
             else if (ph == 1 && c - c0 > LIM) {  printf("%s stuck at %x\n", RDPF, (unsigned)R(dpc_current)); shotp(ddr, (std::string(OUT) + ".ppm").c_str()); stop = true; } }
         if (ep) {

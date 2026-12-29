@@ -77,6 +77,7 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   `play.sh new|old|mister FRAME.rdp...` counts the ticks it, the one before it and MiSTer's
   need for a frame, in simulation; `compare.py` says whether the first two leave the same
   memory. `record.c` keeps such frames from a cartridge of your own; none are here.
+  With `TRACES=DIR` a CPU's reads and writes, kept by `cpu_trace.c`, compete with the RDP.
   `build.sh SEED...` routes the console with it, for timing only as `study/console/`;
   `check_test.sh` compares the DDR3's read checker changed there with the one in `rtl/ddr3/`.
   `train.patch` splits the DDR3 training's slowest steps; `train_test.sh` compares it the same way.

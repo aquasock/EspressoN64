@@ -6,7 +6,9 @@
    of the repository.
    In a directory with mupen64plus-core and mupen64plus-rsp-cxd4, both built:
      gcc -O2 -w -rdynamic -Imupen64plus-core/src -Imupen64plus-core/src/api -I. record.c \
-       $(find mupen64plus-core/projects/unix/_obj -name '*.o') -o record $(sdl2-config --libs) -lpng -lz -lm -ldl -lpthread */
+       $(find mupen64plus-core/projects/unix/_obj -name '*.o') -o record $(sdl2-config --libs) -lpng -lz -lm -ldl -lpthread
+   With the CPU's traffic too, the core having the calls of ../profile/: add -DTRACE -I../profile cpu_trace.c, leave
+   the core's own prof.o out. The frames of the study were made with COP=1, 60 seconds and KEYS 1. */
 #include <stdio.h>
 #include <math.h>
 #include <stdlib.h>
@@ -30,7 +32,11 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_
 static uint32_t cmd[1 << 20]; static unsigned nc, pc_; static uint8_t* mem0; static const char* tag; static int lastv, nframe;
 static struct best { double cost; int vi; uint8_t* d; uint32_t* c; unsigned n; char s[200]; } bs[3];
 static const unsigned char len[64] = { 1,1,1,1,1,1,1,1, 4,6,12,14,12,14,20,22, 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, 1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 };
-static double px1, px2, pf, pcp, pz, pr, spans, ntri, nrect, tmem, tb; static int cyc, zc, zu, rdim, sx0, sy0, sx1, sy1, tsz; static unsigned cw, texw;
+static double px1, px2, pf, pcp, pz, pr, spans, ntri, nrect, tmem, tb; 
+#ifdef TRACE
+void trace_frame(int), trace_field(int), trace_save(const char*);
+#endif
+static int cyc, zc, zu, rdim, sx0, sy0, sx1, sy1, tsz; static unsigned cw, texw;
 static void area(double p, int lines) { if (cyc == 3) pf += p; else if (cyc == 2) pcp += p; else { if (cyc) px2 += p; else px1 += p; if (zc || zu) pz += p; if (rdim) pr += p; } spans += lines; }
 static void one_(uint32_t* w) {
     unsigned op = w[0] >> 24 & 63;
@@ -56,7 +62,11 @@ static void frame(void) {
     char s[200]; snprintf(s, 200, "%d,%d,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%u,%x", vis, vis - lastv, px1, px2, pf, pcp, pz, pr, spans, ntri, nrect, tmem, tb, nc, cw);
     fprintf(out, "%s\n", s); nframe++; lastv = vis;
     int lo = 0, k; for (k = 0; k < 3; k++) { if (bs[k].d && vis - bs[k].vi < 400) { lo = k; break; } if (bs[k].cost < bs[lo].cost) lo = k; }
-    if (vis > 300 && cost > bs[lo].cost) { struct best* b = &bs[lo]; if (!b->d) { b->d = malloc(1 << 23); b->c = malloc(sizeof cmd); } uint8_t* t = b->d; b->d = mem0; mem0 = t; memcpy(b->c, cmd, nc * 4); b->n = nc; b->cost = cost; b->vi = vis; strcpy(b->s, s); }
+    if (vis > 300 && cost > bs[lo].cost) { struct best* b = &bs[lo]; if (!b->d) { b->d = malloc(1 << 23); b->c = malloc(sizeof cmd); } uint8_t* t = b->d; b->d = mem0; mem0 = t; memcpy(b->c, cmd, nc * 4); b->n = nc; b->cost = cost; b->vi = vis; strcpy(b->s, s);
+#ifdef TRACE
+        trace_frame(lo);
+#endif
+    }
     px1 = px2 = pf = pcp = pz = pr = spans = ntri = nrect = tmem = tb = 0;
 }
 static void rdpl(void) {
@@ -70,7 +80,11 @@ static void rdpl(void) {
 static void saves(void) {
     for (int i = 0; i < 3; i++) if (bs[i].d) { char n[200]; snprintf(n, 200, "%s%d.rdp", tag, i); FILE* p = fopen(n, "wb"); uint32_t h[2] = { bs[i].n, 0 }; fwrite(h, 4, 2, p); fwrite(bs[i].c, 4, bs[i].n, p); fwrite(bs[i].d, 1, 1 << 23, p); fclose(p); fprintf(stderr, "frame %d: %s\n", i, bs[i].s); }
 }
-static void vi(void) { if (++vis >= maxvi) { fclose(out); saves(); fprintf(stderr, "%d frames in %d fields\n", nframe, vis); fflush(stderr); _Exit(0); } }
+static void vi(void) {
+#ifdef TRACE
+    trace_field(vis); if (vis + 1 >= maxvi) trace_save(tag);
+#endif
+    if (++vis >= maxvi) { fclose(out); saves(); fprintf(stderr, "%d frames in %d fields\n", nframe, vis); fflush(stderr); _Exit(0); } }
 static CONTROL* ct;
 static void ctl(CONTROL_INFO i) { ct = i.Controls; ct[0].Present = 1; ct[0].Plugin = PLUGIN_NONE; }
 static void keys(int c, BUTTONS* k) {

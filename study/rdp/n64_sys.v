@@ -20,6 +20,9 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     output wire         x_valid, input wire x_ready, output wire x_we, output wire [24:0] x_addr,
     output wire [255:0] x_wdata, output wire [31:0] x_wmask, input wire x_rvalid, input wire [255:0] x_rdata,
     output wire         hsync, vsync, hblank, vblank, vce, output wire [23:0] rgb,
+`ifdef SIM
+    input  wire         u_have, u_we, input wire [24:0] u_adr, output wire u_take, u_got,
+`endif
     input  wire         pix, output wire o_de, o_hs, o_vs, output wire [23:0] o_rgb,        // for dvi_tx, 25 MHz
     output wire [15:0]  left, right
 );
@@ -197,6 +200,9 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         .fb_room(fb_room), .fb_put(fb_put), .fb_adr(fb_adr), .fb_have(fb_have), .fb_data(fb_data), .fb_take(fb_take),
         .load_we(load_we), .load_addr(waddr_l), .load_data(wdata_l), .load_ready(),
         .p_have(p_have), .p_we(p_we), .p_adr(p_adr), .p_sel(p_sel), .p_dat(p_dat), .p_take(p_take), .p_got(p_got),
+`ifdef SIM
+        .u_have(u_have), .u_we(u_we), .u_adr(u_adr), .u_take(u_take), .u_got(u_got),
+`endif
         .pclk(pclk), .prst(prst), .x_valid(x_valid), .x_ready(x_ready), .x_we(x_we), .x_addr(x_addr),
         .x_wdata(x_wdata), .x_wmask(x_wmask), .x_rvalid(x_rvalid), .x_rdata(x_rdata));
 
