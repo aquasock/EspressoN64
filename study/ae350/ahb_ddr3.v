@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// EspressoTang e2d8907's fpga/core/rtl/ahb_ddr3.v, unchanged.
+// EspressoTang e2d8907's fpga/core/rtl/ahb_ddr3.v, with ahb_ddr3_bus's drop: a pulse, and the lines kept here are forgotten
+// before the next read is looked up, those on their way too. The console writes the same memory, and nothing else tells.
 `default_nettype none
 `ifdef SYNTHESIS
 `define XFIFO_NOCHECK
@@ -141,7 +142,7 @@ module ahb_ddr3 #(
         .clk(clk), .resetn(resetn), .l_dw(l_dw), .l_hit(l_hit), .l_data(l_data),
         .req(req), .post(post), .post_ok(post_ok), .addr(addr),
         .lanes(lanes), .wdata(wdata), .ack(ack), .rdata(rdata), .pf_depth(pf_depth),
-        .q_we(q_we), .q_waddr(q_waddr), .q_wdata(q_wdata), .q_wgray(q_wgray),
+        .drop(1'b0), .q_we(q_we), .q_waddr(q_waddr), .q_wdata(q_wdata), .q_wgray(q_wgray),
         .q_rgray(q_rgray), .r_tog(r_tog), .r_way(r_way), .r_slot(r_slot),
         .dbg(), .p_miss(), .p_wait(), .p_pf(), .p_pfhit());
     ahb_ddr3_pclk #(.AW(AW)) pside (
@@ -346,6 +347,7 @@ module ahb_ddr3_bus #(
     output wire [63:0]   rdata,
     input  wire [1:0]    pf_depth,          // lines to prefetch past each lookup
     // to the PCLK half, each a register on the bus clock
+    input  wire          drop,
     output wire          q_we,
     output wire [3:0]    q_waddr,
     output wire [AW+74:0] q_wdata,
@@ -387,6 +389,7 @@ module ahb_ddr3_bus #(
     wire [AW-1:0] s_line = q_wdata[AW+73:74];
     wire          ws = q_we && s_we;
 
+    reg  dropping = 1'b0;                   // kept until no read is open: at most one is
     integer k;
     wire [3:0] t_eq, pf_eq, s_eq;
     genvar g;
@@ -443,6 +446,7 @@ module ahb_ddr3_bus #(
             cl_valid <= 1'b0;
             pf_left <= 2'd0;
             pf_go <= 1'b0;
+            dropping <= 1'b0;
             {p_miss, p_wait, p_pf, p_pfhit} <= 4'd0;
         end else begin
             r_s0 <= r_tog;
@@ -527,6 +531,18 @@ module ahb_ddr3_bus #(
                     pf_left <= pf_left - 1'b1;
                 end else
                     pf_go <= 1'b1;
+            end
+
+            // a way queued in this clock is read after it
+            if (drop)
+                dropping <= 1'b1;
+            else if (dropping && st == IDLE && !req) begin
+                dropping <= 1'b0;
+                cl_valid <= 1'b0;
+                w_valid <= 4'd0;
+                for (k = 0; k < 4; k = k + 1)
+                    if (w_pend[k] && !ret[k])
+                        w_poison[k] <= 1'b1;
             end
         end
     end

@@ -5,14 +5,14 @@
 module rsp_window (
     input  wire clk, resetn,
     input  wire [15:0] haddr, input wire hsel, htrans1, hwrite, input wire [31:0] hwdata, output reg [31:0] hrdata = 32'd0, output reg hready = 1'b1,
-    output wire runs,
+    output wire runs, output reg drop = 1'b0,            // a write to 8000
     output reg  h_go = 1'b0, output reg h_we = 1'b0, output reg [2:0] h_cmd = 3'd0, output reg [11:2] h_adr = 10'd0, output reg [31:0] h_dat = 32'd0, input wire h_ack, h_run, input wire [31:0] h_q
 );
     (* async_reg = "true" *) reg [1:0] ack = 2'd0, ru = 2'd0; assign runs = ru[1];
     reg here = 1'b0, first = 1'b0;
     always @(posedge clk) begin
         ack <= {ack[0], h_ack}; ru <= {ru[0], h_run};
-        first <= 1'b0;
+        first <= 1'b0; drop <= first && here && h_we;
         if (hready) begin
             if (hsel && htrans1) begin hready <= 1'b0; first <= 1'b1; h_we <= hwrite; here <= haddr[15]; h_cmd <= haddr[14:12]; h_adr <= haddr[11:2]; end
         end else if (first) begin

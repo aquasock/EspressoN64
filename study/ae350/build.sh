@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # build.sh SEED...: study/full's console, the AE350 in the place of the RSP and the triangle setup in the RDP, to see whether it
-# fits and how fast each part goes. The DDR3's core without its diagnostics (trim.py). On the PLLs' true clocks (board.py), but without a program for the AE350.
+# fits and how fast each part goes. The DDR3's core without its diagnostics (trim.py). On the PLLs' true clocks (board.py).
 # ONLY=netlist stops before routing, ONLY=pnr routes the netlist that is there, PNR= to another place. No more than 8 seeds at once.
 # A seed whose log stands still for STUCK minutes (30) is stopped: some never end their placement.
 set -euo pipefail

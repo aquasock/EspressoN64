@@ -23,7 +23,11 @@ module ahb_boot_rom #(
 );
     localparam integer ADDR_BITS = $clog2(WORDS);
 
-    reg [31:0] rom [0:WORDS-1];
+    // A block RAM though it is nearly empty, so that its words can be changed in a routed build. Yosys makes logic of a ROM as
+    // small as this one, whatever its ram_style says, but not of a memory that is written: `never` is a 0 it does not know of.
+    (* keep *) reg never = 1'b0;
+    always @(posedge clk) never <= never && !resetn;
+    (* ram_style = "block", no_rw_check *) reg [31:0] rom [0:WORDS-1];
     initial $readmemh(INIT_FILE, rom);
 
     reg [ADDR_BITS-1:0] word = 0;
@@ -31,7 +35,10 @@ module ahb_boot_rom #(
     reg [1:0] stage = 2'b00;
 
     always @(posedge clk)
+    begin
         q <= rom[word];
+        if (never) rom[word] <= hrdata;
+    end
 
     always @(posedge clk) begin
         if (!resetn) begin

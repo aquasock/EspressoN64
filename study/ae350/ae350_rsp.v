@@ -2,7 +2,8 @@
 // The AE350 as the N64's RSP: the chip's processor, a boot ROM of one block RAM, all of its memory in the DDR3 by EspressoTang's
 // bridge (1 GiB at 4000_0000, the RDRAM first), and a window onto the RSP's memories and registers (RSP_core.vhd):
 //    E800_0000 DMEM   E800_1000 IMEM   E800_2000 the RSP's registers   E800_3000 the RDP's   E800_4000 PC; 1 to it: BREAK
-//    E800_8000 whether the RSP runs, without the way to the console; it is also interrupt GP_INT[0]
+//    E800_8000 whether the RSP runs, without the way to the console; it is also interrupt GP_INT[0]. A write to it: the bridge
+//              forgets the lines that it keeps, as the AE350 must before it reads what the console has written
 // 32 bits at a time. The macro's ties and the reset are ae350_sys.sv's of EspressoTang e2d8907.
 `default_nettype none
 module ae350_rsp (
@@ -22,16 +23,16 @@ module ae350_rsp (
     ahb_ram ram (.clk(clk), .resetn(resetn), .haddr(ram_a), .htrans(ram_t), .hwrite(ram_w), .hsize(ram_z), .hburst(ram_b), .hprot0(ram_p[0]), .hwdata(ram_d), .hrdata(ram_q),
         .hready(ram_r), .hresp(ram_e), .stray(), .sd_ldw(l_dw), .sd_lhit(l_hit), .sd_ldata(l_d), .sd_req(sd_req), .sd_post(sd_post), .sd_post_ok(sd_ok), .sd_addr(sd_a), .sd_lanes(sd_l),
         .sd_wdata(sd_d), .sd_ack(sd_ack), .sd_rdata(sd_q));
-    wire        q_we; wire [3:0] q_wa, r_tog; wire [99:0] q_wd; wire [4:0] q_wg, q_rg; wire [1:0] r_way; wire [255:0] r_slot;
+    wire        drop, q_we; wire [3:0] q_wa, r_tog; wire [99:0] q_wd; wire [4:0] q_wg, q_rg; wire [1:0] r_way; wire [255:0] r_slot;
     ahb_ddr3_bus br (.clk(clk), .resetn(resetn), .l_dw(l_dw), .l_hit(l_hit), .l_data(l_d), .req(sd_req), .post(sd_post), .post_ok(sd_ok), .addr(sd_a), .lanes(sd_l), .wdata(sd_d), .ack(sd_ack),
-        .rdata(sd_q), .pf_depth(2'd1), .q_we(q_we), .q_waddr(q_wa), .q_wdata(q_wd), .q_wgray(q_wg), .q_rgray(q_rg), .r_tog(r_tog), .r_way(r_way), .r_slot(r_slot), .dbg(), .p_miss(), .p_wait(), .p_pf(), .p_pfhit());
+        .rdata(sd_q), .pf_depth(2'd1), .drop(drop), .q_we(q_we), .q_waddr(q_wa), .q_wdata(q_wd), .q_wgray(q_wg), .q_rgray(q_rg), .r_tog(r_tog), .r_way(r_way), .r_slot(r_slot), .dbg(), .p_miss(), .p_wait(), .p_pf(), .p_pfhit());
     wire        p_have, p_take, p_we; wire [24:0] p_adr; wire [255:0] p_dat; wire [31:0] p_msk;
     ahb_ddr3_pclk px (.bus_clk(clk), .pclk(pclk), .prst(prst), .q_we(q_we), .q_waddr(q_wa), .q_wdata(q_wd), .q_wgray(q_wg), .q_rgray(q_rg), .r_tog(r_tog), .r_way(r_way), .r_slot(r_slot), .p_open(),
         .cmd_valid(p_have), .cmd_ready(p_take), .cmd_we(p_we), .cmd_addr(p_adr), .cmd_wdata(p_dat), .cmd_wmask(p_msk), .rdata_valid(a_got), .rdata_line(a_q));
     req_step rq (.pclk(pclk), .prst(prst), .p_have(p_have), .p_take(p_take), .p_d({p_we, p_adr, p_msk, p_dat[63:0]}), .a_have(a_have), .a_take(a_take), .a_d({a_we, a_adr, a_msk, a_dat[63:0]}));
     assign a_dat[255:64] = {3{a_dat[63:0]}};
     wire        runs;
-    rsp_window win (.clk(clk), .resetn(resetn), .haddr(x_a[15:0]), .hsel(x_s), .htrans1(x_t[1]), .hwrite(x_w), .hwdata(x_d), .hrdata(x_q), .hready(x_r), .runs(runs),
+    rsp_window win (.clk(clk), .resetn(resetn), .haddr(x_a[15:0]), .hsel(x_s), .htrans1(x_t[1]), .hwrite(x_w), .hwdata(x_d), .hrdata(x_q), .hready(x_r), .runs(runs), .drop(drop),
         .h_go(h_go), .h_we(h_we), .h_cmd(h_cmd), .h_adr(h_adr), .h_dat(h_dat), .h_ack(h_ack), .h_run(h_run), .h_q(h_q));
 
     AE350_SOC cpu (.POR_N(1'b1), .HW_RSTN(resetn), .CORE_CLK(core_clk), .DDR_CLK(clk), .AHB_CLK(clk), .APB_CLK(clk), .DBG_TCK(1'b1), .RTC_CLK(clk),
