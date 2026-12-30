@@ -56,7 +56,7 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
 
 ## The study: how to reach a real console's speed
 
-`study/` holds what logs 4 to 6 measured. Nothing in it is part of the image that runs.
+`study/` holds what logs 4 to 15 measured. Nothing in it is part of the image that runs.
 
 - `study/core/` is a small integer CPU of nine short steps with a second cache for code and
   data, to see what this FPGA can do: `check.sh` runs random programs on it beside an
@@ -67,6 +67,11 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   `boot.sh` puts it into the simulated console in the place of MiSTer's, through `bridge.v`
   and `cpu_tang.vhd`: `build/cpu_boot/n64_sim ROM.z64 build/pif.hex --ppm FILE` then runs a
   cartridge, about six minutes for a second of the game, and keeps pictures of it.
+- `study/full/` is the console of `study/rdp/` with that CPU in it, on a clock of its own and with its
+  own way to the DDR3 (`cpu_port.v`). `sim.sh` simulates it on the board's clocks with the DDR3's
+  delays; `build.sh SEED...` routes it without the RSP, for timing only. At 75% of the slots
+  four of seven seeds passed with the CPU at 69.4 MHz and the RDP at 45 MHz.
+- `fpga/sta.py` judges a routed design, `fpga/path.py` shows its slowest paths cell by cell.
 - `study/ddr3/latency.sh` measures how long a read waits in the DDR3 controller.
 - `study/console/build.sh SEED...` builds the console without its RSP and with the CPU on
   a clock of its own, from MiSTer's CPU and RDP cut into shorter steps. It is for timing

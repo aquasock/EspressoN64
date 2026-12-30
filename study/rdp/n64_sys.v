@@ -20,7 +20,8 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     output wire         x_valid, input wire x_ready, output wire x_we, output wire [24:0] x_addr,
     output wire [255:0] x_wdata, output wire [31:0] x_wmask, input wire x_rvalid, input wire [255:0] x_rdata,
     output wire         hsync, vsync, hblank, vblank, vce, output wire [23:0] rgb,
-`ifdef SIM
+`ifdef FULL_CPU
+`elsif SIM
     input  wire         u_have, u_we, input wire [24:0] u_adr, output wire u_take, u_got,
 `endif
     input  wire         pix, output wire o_de, o_hs, o_vs, output wire [23:0] o_rgb,        // for dvi_tx, 25 MHz
@@ -155,7 +156,29 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         .c_din(n9c_din), .c_wr(n9c_wr), .c_nearfull(n9c_near), .c_empty(n9c_empty), .z_din(n9z_din), .z_wr(n9z_wr), .z_nearfull(n9z_near), .z_empty(n9z_empty),
         .sclk(pclk), .srst(prst), .s_ras_n(m_ras), .s_cas_n(m_cas), .s_we_n(m_we), .s_ba(m_ba), .s_a(m_a), .s_dqm(m_dqm), .s_dq_o(m_out), .s_dq_oe(m_oe), .s_dq_i(m_in));
     sdram_chip chip (.clk(pclk), .ras_n(m_ras), .cas_n(m_cas), .we_n(m_we), .ba(m_ba), .a(m_a), .dqm(m_dqm), .dq_i(m_out), .dq_oe(m_oe), .dq_o(m_in));
+    // the CPU's own way to the memory: study/full/'s. The simulation of study/rdp/ only takes its time
+`ifdef FULL_CPU
+    wire         u_have, u_we, u_take, u_got;
+    wire [24:0]  u_adr;
+    wire [255:0] u_dat;
+    wire [31:0]  u_msk;
+    wire         fence, nt_room, nt_put;
+    wire [19:0]  nt_d;
+`else
+`ifndef SIM
+    wire         u_have = 1'b0, u_we = 1'b0, u_take, u_got;
+    wire [24:0]  u_adr = 25'd0;
+`endif
+    wire [255:0] u_dat = 256'd0;
+    wire [31:0]  u_msk = 32'd0;
+    wire         fence = 1'b0, nt_room = 1'b1, nt_put;
+    wire [19:0]  nt_d;
+`endif
     n64top n64 (
+`ifdef FULL_CPU
+        .u_clk(pclk), .u_rst(prst), .u_have(u_have), .u_we(u_we), .u_adr(u_adr), .u_dat(u_dat), .u_msk(u_msk), .u_take(u_take), .u_got(u_got), .u_q(x_rdata),
+        .fence(fence), .nt_room(nt_room), .nt_put(nt_put), .nt_d(nt_d),
+`endif
         .clk1x(clk1x), .clk93(clk93), .clk2x(clk2x), .clkvid(clkvid), .reset(rst1), .softreset(1'b0), .pause(1'b0),
         .errorCodesOn(1'b0), .fpscountOn(1'b0), .REGION(2'd0), .FIXEDBLANKS(1'b1), .CROPVERTICAL(2'd0),
         .VI_BILINEAROFF(1'b1), .VI_DEBLUR(1'b0), .VI_GAMMAOFF(1'b0), .VI_DEDITHEROFF(1'b1), .VI_DEDITHERFORCE(1'b0),
@@ -200,9 +223,8 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         .fb_room(fb_room), .fb_put(fb_put), .fb_adr(fb_adr), .fb_have(fb_have), .fb_data(fb_data), .fb_take(fb_take),
         .load_we(load_we), .load_addr(waddr_l), .load_data(wdata_l), .load_ready(),
         .p_have(p_have), .p_we(p_we), .p_adr(p_adr), .p_sel(p_sel), .p_dat(p_dat), .p_take(p_take), .p_got(p_got),
-`ifdef SIM
-        .u_have(u_have), .u_we(u_we), .u_adr(u_adr), .u_take(u_take), .u_got(u_got),
-`endif
+        .u_have(u_have), .u_we(u_we), .u_adr(u_adr), .u_dat(u_dat), .u_msk(u_msk), .u_take(u_take), .u_got(u_got),
+        .fence(fence), .nt_room(nt_room), .nt_put(nt_put), .nt_d(nt_d),
         .pclk(pclk), .prst(prst), .x_valid(x_valid), .x_ready(x_ready), .x_we(x_we), .x_addr(x_addr),
         .x_wdata(x_wdata), .x_wmask(x_wmask), .x_rvalid(x_rvalid), .x_rdata(x_rdata));
 

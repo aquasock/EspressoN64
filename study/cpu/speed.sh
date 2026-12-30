@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # [SB=12] speed.sh SEED...: cpu.v alone, its second cache of 2^SB sets of 64 bytes, mapped, placed and routed, a seed a process; nextpnr's own figure.
-# STA=1 keeps every net's delay in 12.SEED.sta, by TinyVCMI's tools/ddr3_sta.py.
+# STA=1 keeps every net's delay in 12.SEED.sta, by TinyVCMI's tools/ddr3_sta.py; "SYS_NS=14.4 python3 fpga/sta.py" on that
+# is the stricter figure, with the clock's own arrival and the multipliers in it.
 # NEXTPNR_HIMBAECHEL and APICULA_FORK as in the README: timing.patch must be in the nextpnr.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); source "$root/tools/env.sh"

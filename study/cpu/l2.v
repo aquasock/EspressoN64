@@ -16,7 +16,7 @@ module l2 #(parameter integer SB = 12) (             // 2^SB sets of 64 bytes
     input  wire sync, output reg empty,                                 // out with the stores; none is left
     input  wire iv_v, input wire [22:5] iv_a, output wire iv_rdy,       // others wrote this line
     output reg  f_v, f_i, f_n, output reg [2:0] f_x, output reg [22:4] f_a, output reg [127:0] f_d,                  // halves of the line, the wanted one first
-    output reg  gone, gone_i,                                                  // the lookup two clocks ago is not here
+    output reg  gone, gone_i, gone_d,                                                  // the lookup two clocks ago is not here
     output reg  back,                                                   // its line has come: f_v the clock after next
     // to the memory: line writes with a mask, and reads
     output reg  c_v, c_we, output reg [22:5] c_a, output reg [255:0] c_d, output reg [31:0] c_m, input wire c_r,
@@ -77,7 +77,7 @@ module l2 #(parameter integer SB = 12) (             // 2^SB sets of 64 bytes
     wire [255:0] pick = take ? w_l : h0 ? l0 : l1;
     wire        hi = take ? !w_a[4] : !h_a[4];          // the wanted half is the upper one
     always @(posedge clk) begin
-        gone <= !rst && h_lk && !h0 && !h1; gone_i <= h_i;
+        gone <= !rst && h_lk && !h0 && !h1; gone_i <= h_i; gone_d <= !rst && h_lk && !h0 && !h1 && !h_i;
         back <= !rst && m_v && m_r && wait_m;
         s2_v <= !rst && ((h_lk && (h0 || h1)) || take); f_v <= !rst && ((h_lk && (h0 || h1)) || take || s2_v);
         f_n <= !((h_lk && (h0 || h1)) || take);

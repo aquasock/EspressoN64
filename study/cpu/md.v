@@ -24,8 +24,9 @@ module md (
     wire [65:0] tr = // its top bit: too much
                      {1'b0, sh} + (bn ? {2'b11, d} : {2'b11, ~d}) + {65'd0, !bn};
     // one adder turns signs: a's before, the quotient's and the rest's after
-    wire [63:0] src = st == WHI ? p[63:0] : st == WLO && !dw && o[3] && !dv ? {32'd0, q[63:32]} : q;
-    wire        nx = st == ABS ? an : dv && o[3] && (st == WHI ? an : an ^ bn);
+    // (what it is given is settled a clock before)
+    reg         s_hi, s_up, nx;
+    wire [63:0] src = s_hi ? p[63:0] : s_up ? {32'd0, q[63:32]} : q;
     wire [63:0] fx = (src ^ {64{nx}}) + {63'd0, nx};
     wire [63:0] wd = o[3] && !dw ? {{32{fx[31]}}, fx[31:0]} : fx;
     wire        sa = !op[0] && (op[2] ? a[63] : a[31]), sb = !op[0] && (op[2] ? b[63] : b[31]);
@@ -39,13 +40,15 @@ module md (
             q <= op[3] && !op[2] ? {{32{sa}}, a[31:0]} : a; d <= op[2] ? b : {{32{sb}}, b[31:0]}; p <= {17'd0, a};
             n <= op[1] ? 7'd0 : op[2] ? 7'd3 : 7'd1;
             if (op[3]) p <= 81'd0;
+            s_hi <= !op[3] && !op[1]; s_up <= 1'b0; nx <= op[3] && op[1] && sa;
         end
         ABS: begin st <= RUN; q <= dw ? fx : {fx[31:0], 32'd0}; n <= dw ? 7'd63 : 7'd31; end
         RUN: begin
             if (dv) begin q <= {q[62:0], !tr[65]}; p <= tr[65] ? {16'd0, sh} : {17'd0, tr[63:0]}; end
             if (n == 0) st <= WLO;
+            s_hi <= 1'b0; s_up <= !dw && !dv; nx <= dv && (an ^ bn);
         end
-        WLO: if (known || ok) begin if (!pv) begin lo <= wd; st <= o[3] ? WHI : IDLE; end end
+        WLO: if (known || ok) begin if (!pv) begin lo <= wd; st <= o[3] ? WHI : IDLE; s_hi <= 1'b1; s_up <= 1'b0; nx <= dv && o[3] && an; end end
         WHI: if (known || ok) begin hi <= wd; st <= IDLE; end
         default: ;
         endcase

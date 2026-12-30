@@ -55,13 +55,19 @@ module n64_mem (
     input  wire [1:0]   p_sel,
     input  wire [63:0]  p_dat,
     output wire         p_take, p_got,
-`ifdef SIM
-    // where a CPU's second cache would come in, before all but the picture; only what it takes of the memory's time is
-    // here: its writes write nothing
+    // the CPU's second cache, on pclk: a line at a time, before all but the picture. Bytes in the order of their
+    // addresses from the bottom, u_msk set for those to write; u_got: the answer is x_rdata
     input  wire         u_have, u_we,
     input  wire [24:0]  u_adr,
+    input  wire [255:0] u_dat,
+    input  wire [31:0]  u_msk,
     output wire         u_take, u_got,
-`endif
+    // what it has to be told, on pclk, behind the writes it is about: {a mark, a line, which of the 8 MB's}. The mark
+    // comes when all that was written before `fence` turned, on clk2x, is on its way to the memory. While !nt_room
+    // the others' writes wait
+    input  wire         fence, nt_room,
+    output reg          nt_put = 1'b0,
+    output reg  [19:0]  nt_d = 20'd0,
     // ctrl_glue's port
     input  wire         pclk, prst,
     output wire         x_valid,
@@ -133,22 +139,27 @@ module n64_mem (
         .rclk(clk2x), .rrst(1'b0), .have(fb_have), .take(fb_take), .dout(fb_data));
 
     // to the controller, with a register before its port
-`ifndef SIM
-    wire         u_have = 1'b0, u_we = 1'b0, u_take, u_got;
-    wire [24:0]  u_adr = 25'd0;
-`endif
     reg          v = 1'b0;
     reg  [1:0]   ofb = 2'd0;
-    reg  [99:0] o = 100'd0;
+    reg          o_we = 1'b0;
+    reg  [24:0]  o_adr = 25'd0;
+    reg  [31:0]  o_msk = 32'd0;
+    reg  [255:0] o_dat = 256'd0;
+    wire [1:0]   b_sel = p_have ? p_sel : c_out[73:72];     // one of four 64-bit words, from the other two writers
+    wire [7:0]   b_en = p_have ? 8'hff : c_out[71:64];
+    wire [31:0]  b_msk;
     assign u_take = u_have && !p_have && (!v || x_ready), u_got = x_rvalid && kind == 2'd3;
     assign p_take = p_have && (!v || x_ready), p_got = x_rvalid && kind == 2'd2;
-    assign c_take = c_have && !p_have && !u_have && (!v || x_ready);
+    assign c_take = c_have && !p_have && !u_have && nt_room && (!v || x_ready);
     assign f_take = f_have && !c_have && !p_have && !u_have && (!v || x_ready);
     always @(posedge pclk)
         if (prst) v <= 1'b0;
         else if (!v || x_ready) begin
-            v <= u_have || p_have || c_have || f_have; ofb <= p_have ? 2'd2 : u_have ? 2'd3 : {1'b0, !c_have};
-            o <= p_have ? {p_we, p_adr, p_sel, 8'hff, p_dat} : u_have ? {u_we, u_adr, 2'd0, 8'h00, 64'd0} : c_have ? c_out : {1'b0, 5'd0, f_out, 2'd0, 72'd0};
+            v <= u_have || p_have || (c_have && nt_room) || (f_have && !c_have); ofb <= p_have ? 2'd2 : u_have ? 2'd3 : {1'b0, !c_have};
+            o_we <= p_have ? p_we : u_have ? u_we : c_have && c_out[99];
+            o_adr <= p_have ? p_adr : u_have ? u_adr : c_have ? c_out[98:74] : {7'd0, f_out};
+            o_dat <= p_have ? {4{p_dat}} : u_have ? u_dat : {4{c_out[63:0]}};
+            o_msk <= u_have && !p_have ? ~u_msk : b_msk;
         end
     // whose each answer is
     (* ram_style = "distributed" *) reg [1:0] kinds [0:63];
@@ -159,17 +170,33 @@ module n64_mem (
     always @(posedge pclk)
         if (prst) begin kw <= 6'd0; kr <= 6'd0; kr1 <= 6'd1; end
         else begin
-            if (v && x_ready && !o[99]) begin kinds[kw] <= ofb; kw <= kw + 1'b1; end
+            if (v && x_ready && !o_we) begin kinds[kw] <= ofb; kw <= kw + 1'b1; end
             if (x_rvalid) begin kr <= kr1; kr1 <= kr1 + 1'b1; end
         end
     assign x_valid = v;
-    assign x_we = o[99];
-    assign x_addr = o[98:74];
-    assign x_wdata = {4{o[63:0]}};
+    assign x_we = o_we;
+    assign x_addr = o_adr;
+    assign x_wdata = o_dat;
+    assign x_wmask = o_msk;
     genvar g;
-    generate for (g = 0; g < 4; g = g + 1)
-        assign x_wmask[8*g +: 8] = o[73:72] == g ? ~o[71:64] : 8'hff;
-    endgenerate
+    generate for (g = 0; g < 4; g = g + 1) begin : lane
+        assign b_msk[8*g +: 8] = b_sel == g ? ~b_en : 8'hff;
+    end endgenerate
+
+    // ---- what the CPU has to be told. Writes to one line within four clocks are told of once, after the last
+    localparam [2:0] MARK = 3'b011;                     // a write of no bytes, where nobody writes
+    reg          n_w = 1'b0, n_m = 1'b0, n_c = 1'b0;
+    reg  [17:0]  n_a = 18'd0, n_l = 18'd0;
+    reg  [1:0]   n_t = 2'd0;
+    wire         n_go = n_m || (n_c && (n_t == 2'd0 || (n_w && n_a != n_l)));
+    always @(posedge pclk) begin
+        n_w <= c_take && c_out[99] && c_out[98:92] == 7'd0; n_m <= c_take && c_out[99] && c_out[98:96] == MARK;
+        n_a <= c_out[91:74]; n_t <= n_t - 1'b1;
+        nt_put <= n_go; nt_d <= {n_m, n_c, n_l};
+        if (n_w) begin n_c <= 1'b1; n_l <= n_a; if (!n_c || n_go) n_t <= 2'd3; end
+        else if (n_go) n_c <= 1'b0;
+        if (prst) begin n_w <= 1'b0; n_m <= 1'b0; n_c <= 1'b0; nt_put <= 1'b0; end
+    end
 
     // ---- what to do
     localparam [2:0] IDLE = 0, BURST = 1, SREAD = 2, SHIT = 3;
@@ -187,7 +214,9 @@ module n64_mem (
     wire [31:0]  kword = keep[32*s_adr[4:2] +: 32];
     // DDRAM writes are taken in one clock while there is room, a read when idle
     wire         dd_go = st == IDLE && c_room && !rst;
-    assign       ddr3_busy = !dd_go;
+    reg          fence_1 = 1'b0;
+    wire         fencing = fence != fence_1;            // behind a write that waits, before a read
+    assign       ddr3_busy = !dd_go || (fencing && !ddr3_we);
     assign       load_ready = c_room;
     wire         asking = st == BURST && ask != 7'd0 && c_room && open < 4'd12;
     wire         taking = st == BURST && r_have && !r_take && (at == 2'd3 || beats == 8'd1);
@@ -209,6 +238,9 @@ module n64_mem (
                     if (ddr3_we) begin
                         c_put <= 1'b1;
                         c_in <= {1'b1, 2'b00, ddr3_addr, ddr3_be, ddr3_din};
+                    end else if (fencing) begin
+                        c_put <= 1'b1; fence_1 <= fence;
+                        c_in <= {1'b1, MARK, 24'd0, 8'd0, 64'd0};
                     end else if (ddr3_rd) begin
                         st <= BURST;
                         ask <= span[8:2]; ask_line <= ddr3_addr[24:2];

@@ -9,13 +9,13 @@
 `default_nettype none
 module fp (
     input  wire clk, rst,
-    // D, and R's control
-    input  wire stall, dgo, input wire [31:0] i, input wire fr, input wire vr, kx, sybusy,
+    // D, and R's control. dgo: one of this unit's; in R r_x says that it is an exception instead, and then it may wait but not go
+    input  wire stall, dgo, r_x, input wire [31:0] i, input wire fr, input wire vr, kx, sybusy,
     output wire f_wait, output wire [4:0] d_rd, output reg pb_x,        // R must wait; the register written; it was tried and is wrong
     output wire idle, output wire [31:0] csr,
     // the core's stages: which instructions there still count, and their registers
-    input  wire k1, kd, com, comf, trapped, input wire [4:0] r_rd, x_rd, m1_rd, m2_rd, w_rd, input wire [63:0] w_d,
-    // (com: M2's counts; comf: the same, sooner, for what is no load or store)
+    input  wire k1, kd, c_v, comf, trapped, input wire [4:0] r_rd, x_rd, m1_rd, m2_rd, w_rd, input wire [63:0] w_d,
+    // (comf: M2's counts, if it is no load or store; c_v: W's did)
     output wire [63:0] x_b, output wire trap, output reg cc,             // a store's value or MFC1's; the exception at M1; the condition for BC1
     input  wire rp_r, vm1l, ct_we                                       // run again; M1's counts; CTC1's value is in w_d
 );
@@ -39,7 +39,7 @@ module fp (
     reg         r_op, r_w, r_dv, r_l, r_mv, r_sl, r_dm, r_ar, r_id, r_bh, r_D, r_O, r_bs, pb_ok, pb_s; reg [1:0] r_lm; reg [4:0] r_fa, r_fb; reg [3:0] r_fw; reg [5:0] r_fn;
     reg         k_as, k_mu, k_sq, k_un, k_ab, k_ne, k_fi, k_if, k_cm, k_no;
     reg         x_v, x_w, x_dv, x_l, m1_w, m1_l, m2_w, m2_l; reg [1:0] x_lm, m1_lm, m2_lm;
-    wire        rgo = vr && !stall && !kx && !rst;
+    wire        rgo = vr && !stall && !kx && !rst && !r_x;
     wire        dv_act; wire [4:0] dv_rd;
     function [3:0] ws(input m, w, l, bad, input [1:0] at);                       // clocks to wait for one ahead, now in R, X, M1, M2
         ws = !m ? 4'd0 : w ? 4'b1111 >> at : l ? (bad ? 4'b0111 >> at : 4'b0011 >> at) : 4'd0;
@@ -75,13 +75,13 @@ module fp (
     (* ram_style = "distributed" *) reg [31:0] ah [0:31]; (* ram_style = "distributed" *) reg [31:0] al [0:31]; (* ram_style = "distributed" *) reg [31:0] bh [0:31]; (* ram_style = "distributed" *) reg [31:0] bl [0:31];
     integer k; initial for (k = 0; k < 32; k = k + 1) begin ah[k] = 0; al[k] = 0; bh[k] = 0; bl[k] = 0; end
     reg         u_we; reg [4:0] u_rd; reg [63:0] u_d; reg [1:0] w_lm;
-    wire [1:0]  g_we = u_we ? 2'd3 : w_lm; wire [4:0] g_rd = u_we ? u_rd : w_rd;
+    wire [1:0]  g_we = u_we ? 2'd3 : w_lm & {2{c_v}}; wire [4:0] g_rd = u_we ? u_rd : w_rd;
     wire [63:0] g_d = u_we ? u_d : {w_lm[0] ? w_d[63:32] : w_d[31:0], w_d[31:0]};
     always @(posedge clk) begin if (g_we[1]) begin ah[g_rd] <= g_d[63:32]; bh[g_rd] <= g_d[63:32]; end if (g_we[0]) begin al[g_rd] <= g_d[31:0]; bl[g_rd] <= g_d[31:0]; end end
     wire        ga = g_rd == r_fa, gb = g_rd == r_fb;
     reg         e5_w; reg [4:0] e5_rd;
     // ------------------------------------------------ E1 = X
-    reg  [63:0] x_a, x_bb; reg x_sa, x_sb, x_bh, x_D, x_O, x_two, x_pb, x_px; reg [5:0] x_fn;
+    reg  [63:0] x_a = 64'd0, x_bb = 64'd0; reg x_sa, x_sb, x_bh, x_D, x_O, x_two, x_pb, x_px; reg [5:0] x_fn;
     reg         x_as, x_mu, x_sq, x_un, x_ab, x_ne, x_fi, x_if, x_cm, x_no;
     always @(posedge clk) begin
         x_v <= rgo && r_op || pb_go; x_pb <= pb_go; x_w <= rgo && r_w; x_dv <= rgo && r_dv || pb_go && r_dv; x_l <= rgo && r_l; x_lm <= r_lm; x_px <= pb_x;
@@ -99,6 +99,7 @@ module fp (
     // ------------------------------------------------ E2 = M1
     reg         e2_c, e2_pb, e2_dw, e2_q, e2_w, e2_dv; reg [4:0] e2_rd; reg e2_D, e2_O, e2_two, e2_px; reg [5:0] e2_fn;       // e2_c: one of the core's, not tried, not a quotient
     reg         as2, bs2, lt2, eq2, a0, a1, az, b0, b1, bz; reg [10:0] ae2, be2; reg [51:0] am2, bm2; reg [11:0] d1, d2;
+    reg         am_1, am_0;                                                        // the fraction's upper 30 bits all set, the others none
     reg         c_as, c_mu, c_sq, c_un, c_ab, c_ne, c_fi, c_if, c_cm, c_no; reg [1:0] rm2;
     wire        dv_req, dv_pb, dv_O; reg dv_on;
     assign      e2_v = e2_c || e2_pb || e2_q;
@@ -110,12 +111,13 @@ module fp (
         lt2 <= x_two ? {ae, am} < {be, bm} : x_fi || x_if; d1 <= {1'b0, ae} - {1'b0, bk}; d2 <= {1'b0, bk} - {1'b0, ae};
         eq2 <= {ae, am} == {be, bm}; a0 <= ae == 11'd0; a1 <= &ae[7:0] && (!x_D || &ae[10:8]); az <= am == 52'd0; b0 <= x_two && be == 11'd0; b1 <= x_two && &be[7:0] && (!x_D || &be[10:8]); bz <= bm == 52'd0;
         c_as <= x_as && x_v; c_mu <= x_mu && x_v; c_sq <= x_sq; c_un <= x_un; c_ab <= x_ab; c_ne <= x_ne; c_fi <= x_fi; c_if <= x_if; c_cm <= x_cm; c_no <= x_no;
+        am_1 <= &am[51:22]; am_0 <= am[21:0] == 22'd0;
         rm2 <= x_v && x_fi && x_fn[3] ? x_fn[1:0] : rm;
     end
     wire        za = a0 && az, ia = a1 && az, na = a1 && !az, zb = b0 && bz, ib = b1 && bz, nb = b1 && !bz, sna = na && am2[51], snb = nb && bm2[51];
     wire        chk = !c_fi && !c_if && !c_cm && !c_no;
     wire        hi = d2[11] || (!e2_O && d2[10:0] < 11'd22 && !(d2[10:0] == 11'd21 && as2 && az));                                  // too large for the integer
-    wire        hr = !e2_O && !as2 && d2[10:0] == 11'd22 && &am2[51:22] && (rm2 == 2'd0 ? am2[21] : rm2 == 2'd2 && am2[21:0] != 22'd0);   // once rounded
+    wire        hr = !e2_O && !as2 && d2[10:0] == 11'd22 && am_1 && (rm2 == 2'd0 ? am2[21] : rm2 == 2'd2 && !am_0);   // once rounded
     wire        un_ = c_no || (chk && ((a0 && !az) || (b0 && !bz) || (na && !sna) || (nb && !snb))) || (c_fi && ((a0 && !az) || hi || hr)) || (c_if && e2_D && ({ae2[10:3]} != {8{as2}}));
     wire        inv = !un_ && (chk ? sna || snb || (c_as && ia && ib && as2 != bs2) || (c_mu && ((ia && zb) || (ib && za))) || (e2_dv && !c_sq && ((ia && ib) || (za && zb))) || (c_sq && as2 && !za) :
                                c_cm && (sna || snb || (e2_fn[3] && (na || nb))));
@@ -188,11 +190,12 @@ module fp (
     end
     // ------------------------------------------------ E4 = W
     reg         e4_v, e4_pb, e4_w, e4_O, e4_st, e4_mu, e4_fi, e4_sg, e4_as, e4_sb, e4_sp, e4_n, e4_i, e4_tr, e4_px, e4_dw, e4_dv, e4_np; reg [4:0] e4_rd; reg [2:0] e4_f; reg [1:0] rm4; reg [56:0] e4_s; reg signed [12:0] e4_e;
-    wire [56:0] d4 = e3_q ? (e3_O ? {quo, 2'd0} : {quo[25:0], 31'd0}) : {su[56] && !e3_sb, su[55:0]}; reg [3:1] y6;
+    wire [56:0] d4 = e3_q ? (e3_O ? {quo, 2'd0} : {quo[25:0], 31'd0}) : {su[56] && !e3_sb, su[55:0]}; reg [3:1] y6; reg [15:0] yn; wire [63:0] z3 = {d4, 7'd0}; integer q;
     reg  [61:0] ph; reg [61:0] pm; reg [43:0] pl;
     always @(posedge clk) begin
         e4_v <= !rst && (e3_q && !(e3_pb && kx) || e3_pb && !kx || e3_c && (comf || trapped)) && !(e3_nw && !trapped); e4_c <= !rst && e3_c && (comf || trapped); e4_dc <= e3_dv; e4_pb <= e3_pb; e4_np <= e3_f[2] || e3_tr;
         e4_w <= e3_w && !e3_pb && (e3_q || (comf && !e3_px)); e4_tr <= e3_c && trapped; e4_px <= e3_px; e4_dw <= e3_dw; e4_dv <= e3_q; e4_rd <= e3_rd; e4_O <= e3_O; rm4 <= rm3;
+        for (q = 0; q < 16; q = q + 1) yn[q] <= z3[4*q +: 4] != 4'd0;
         e4_s <= d4; y6 <= {d4[56:41] != 16'd0, d4[40:25] != 16'd0, d4[24:9] != 16'd0}; e4_st <= e3_q ? rem != 57'd0 : e3_st;
         e4_e <= e3_q ? dv_e : e3_e - (e3_mu ? (e3_O ? 13'd1022 : 13'd126) : 13'd0);
         e4_mu <= e3_mu; e4_fi <= e3_fi; e4_as <= e3_as; e4_sg <= e3_sg; e4_sb <= e3_sb && !e3_ng; e4_sp <= e3_sp; e4_n <= e3_n; e4_i <= e3_i; e4_f <= e3_f;
@@ -205,9 +208,9 @@ module fp (
     // the first one, in fours of sixteens
     wire [63:0] z0 = {e4_s, 7'd0};
     function [1:0] f1(input [3:0] v); f1 = v[3] ? 2'd0 : v[2] ? 2'd1 : v[1] ? 2'd2 : 2'd3; endfunction
-    reg  [3:0]  y4; reg [1:0] c4 [0:3], c1_ [0:3]; integer m, j;                        // each sixteen's own, then the first sixteen's
+    reg  [3:0]  y4; reg [1:0] c4 [0:3], c1_ [0:3]; integer m;                        // each sixteen's own, then the first sixteen's
     always @* for (m = 0; m < 4; m = m + 1) begin
-        for (j = 0; j < 4; j = j + 1) y4[j] = z0[16*m + 4*j +: 4] != 4'd0;
+        y4 = yn[4*m +: 4];
         c4[m] = f1(y4); c1_[m] = f1(z0[16*m + 4*(3 - c4[m]) +: 4]);
     end
     wire [1:0]  l6 = f1({y6, 1'b1}), l4 = c4[2'd3 - l6], l1 = c1_[2'd3 - l6];
@@ -256,7 +259,7 @@ module fp (
     reg         dv_l4;
     reg         any; assign idle = !any;
     always @(posedge clk) begin
-        u_we <= !rst && e5_w; u_rd <= e5_rd; w_lm <= !rst && m2_l && com ? m2_lm : 2'd0;
+        u_we <= !rst && e5_w; u_rd <= e5_rd; w_lm <= !rst && m2_l ? m2_lm : 2'd0;
         u_d <= ro_ ? u1 : u0;
         any <= (vr && r_ar) || x_v || e2_v || e3_c || e3_pb || e3_q || e4_v || e5_v || dv_a;
         if (e5_v && !e5_pb) begin

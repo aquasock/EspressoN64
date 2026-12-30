@@ -80,7 +80,7 @@ module sys (
                 busy <= 1'b1; rd <= sy_rd; op <= sy_op; v <= sy_op[0] ? sy_d : {{32{sy_d[31]}}, sy_d[31:0]}; va <= sy_a; sp <= sy_p;
                 s <= sy_op[1] ? END : sy_op[4] ? LL : sy_op[3] ? CA : sy_op[2] ? MT : sy_rd == 5'd1 ? TR : sy_rd[4:3] == 2'd3 ? ERET : sy_rd[3] ? PRE : TW;
                 ra <= sy_op[4:2] == 3'd0 && sy_rd == 5'd1 ? {2'd1, index[4:0]} : sy_rd[4:3] == 2'd3 ? (erl ? 7'd30 : 7'd14) : 7'd10;
-            end else if (mf_v && !mf_ok && !kill) begin s <= MF; rd <= mf_rd; ra <= {2'd0, mf_rd}; dw64 <= mf_d; end
+            end else if (mf_v && !mf_ok) begin if (!kill) s <= MF; rd <= mf_rd; ra <= {2'd0, mf_rd}; dw64 <= mf_d; end
         end
         EXC: begin                                      // BadVAddr, EntryHi, EPC
             if (n == 0) begin we <= ax; wa <= 7'd8; wd <= {{32{va[31]}}, va}; end

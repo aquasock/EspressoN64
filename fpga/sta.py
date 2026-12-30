@@ -4,7 +4,7 @@
 paths from one of the console's three clocks to another, which come from one PLL
 in step.
 
-    sta.py DUMP.json [PATHS]        DUMP by TinyVCMI's tools/ddr3_sta.py
+    [SYS_NS=T] sta.py DUMP.json [PATHS]        DUMP by TinyVCMI's tools/ddr3_sta.py; T: sys_clk's period in ns
 
 Each clock pair is held to the shortest time from an edge of the one to the next
 edge of the other. Clocks that share no PLL are not compared: those crossings
@@ -15,6 +15,7 @@ difference. Fails if anything is late.
 """
 import collections
 import json
+import os
 import re
 import sys
 
@@ -35,6 +36,7 @@ def gap(a, b, cycles=60):
 
 
 def main():
+    if "SYS_NS" in os.environ: CLOCKS["sys_clk"] = (float(os.environ["SYS_NS"]), "sys")
     nets = json.load(open(sys.argv[1]))["nets"]
     show = int(sys.argv[2]) if len(sys.argv) > 2 else 12
     kind, into, clk = {}, collections.defaultdict(dict), {}

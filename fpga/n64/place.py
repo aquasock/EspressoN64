@@ -5,8 +5,11 @@
 # registers that drive them there: with the console all over the chip some were 91 columns
 # away, and lane 3 never trained, at any start, where the same DDR3 alone always did.
 import os
+import re
 Y_LAST = max(ctx.getBelLocation(b).y for b in ctx.getBels())
 BOXES = {"pins": (0, 12), "ddr3": (0, int(os.environ.get("DDR3_X", 54))), "console": (int(os.environ.get("CONSOLE_X", 46)), 180)}
+# RAM_X: the console's block RAMs may go further left than its logic, when there are too few beside it
+BOXES["rams"] = (int(os.environ.get("RAM_X", BOXES["console"][0])), 180)
 for name, (x0, x1) in BOXES.items():
     ctx.createRectangularRegion(name, x0, 0, x1, Y_LAST)
 FIXED = ("PLL", "IOB", "IBUF", "OBUF", "TBUF", "IOBUF", "GSR", "BUFG", "PINCFG", "GND", "VCC", "GOWIN_GND", "GOWIN_VCC",
@@ -103,6 +106,11 @@ for name, cell in ctx.cells:
             locked += 1
             continue
         missed += 1
+    if box == "console" and re.match(r"(SDP|DP|SP|p?ROM)", cell.type):
+        box = "rams"
     ctx.constrainCellToRegion(name, box)
     n[box] += 1
 print("place.py:", n, "locked", locked, "not in the list", missed, "with their register", moved)
+# more than there are would be tried for ever
+sites = sum(ctx.getBelType(b) == "BSRAM" and ctx.getBelLocation(b).x >= BOXES["rams"][0] for b in ctx.getBels())
+assert n["rams"] <= sites, f"{n['rams']} block RAMs for {sites} places: RAM_X"
