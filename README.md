@@ -56,7 +56,7 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
 
 ## The study: how to reach a real console's speed
 
-`study/` holds what logs 4 to 15 measured. Nothing in it is part of the image that runs.
+`study/` holds what logs 4 to 16 measured. Nothing in it is part of the image that runs.
 
 - `study/core/` is a small integer CPU of nine short steps with a second cache for code and
   data, to see what this FPGA can do: `check.sh` runs random programs on it beside an
@@ -71,6 +71,10 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   own way to the DDR3 (`cpu_port.v`). `sim.sh` simulates it on the board's clocks with the DDR3's
   delays; `build.sh SEED...` routes it without the RSP, for timing only. At 75% of the slots
   four of seven seeds passed with the CPU at 69.4 MHz and the RDP at 45 MHz.
+- `study/rsp/` does the RSP's geometry (`geo.c`) and sound on the AE350 under EspressoOS: `build.sh`
+  makes the program, `run.py ADDRESS` runs it once on the board, `console.py` works out from the
+  memory's counters what the times become in the console. The sound is
+  [mupen64plus-rsp-hle](https://github.com/mupen64plus/mupen64plus-rsp-hle)'s, not in this repository.
 - `fpga/sta.py` judges a routed design, `fpga/path.py` shows its slowest paths cell by cell.
 - `study/ddr3/latency.sh` measures how long a read waits in the DDR3 controller.
 - `study/console/build.sh SEED...` builds the console without its RSP and with the CPU on

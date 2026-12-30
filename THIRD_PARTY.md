@@ -12,4 +12,5 @@ In `rtl/ddr3/`, `wr_core.v`, `ctrl_glue.v` and `ddr3_ctl.v` are changed; the cha
 EspressoN64.
 
 Used but not in this repository: [nemu64-test](https://github.com/thelemmy/nemu64-test)
-(MIT), whose cartridge starts with libdragon's IPL3, and the toolchain.
+(MIT), whose cartridge starts with libdragon's IPL3,
+[mupen64plus-rsp-hle](https://github.com/mupen64plus/mupen64plus-rsp-hle) (GPL-2.0-or-later) and the toolchain.

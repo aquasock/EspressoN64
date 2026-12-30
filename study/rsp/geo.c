@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A Nintendo 64 display list done by a CPU instead of the RSP: matrices, vertices, lighting, clipping, culling
+// and the RDP's triangle commands with their edges and slopes. Written for this measurement.
+#include "geo.h"
+#include <string.h>
+struct geo_count geo_n; int geo_kind, geo_nolight; void (*geo_draw)(const float *, const float *, const float *);
+#ifdef COUNT
+#define N(x) x
+#else
+#define N(x)
+#endif
+typedef struct { float x, y, z, w, sx, sy, sz, iw, s, t, r, g, b, a; uint32_t clip; } V;
+static V vb[80];
+static float P[4][4], M[16][4][4], C[4][4], vs[3], vt[3], ld[9][3], lc[9][3], ln[9][3], ts, tt;
+static int sp, dirty, nl, texon; static uint32_t seg[16], mode, omh, colours; static float sc[4];
+static uint8_t *R; static uint32_t *o, *oe, *o0;
+#define W(a) (*(const uint32_t *)(R + ((a) & 0x7ffffc)))
+static inline uint32_t phys(uint32_t a) { return (seg[(a >> 24) & 15] + (a & 0xffffff)) & 0x7fffff; }
+static inline void emit(uint32_t v) { *o++ = v; if (o == oe) o = o0; N(geo_n.words++); }
+static void mul(float d[4][4], float a[4][4], float b[4][4]) {
+    float t[4][4]; for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) t[i][j] = a[i][0]*b[0][j] + a[i][1]*b[1][j] + a[i][2]*b[2][j] + a[i][3]*b[3][j];
+    memcpy(d, t, 64);
+}
+static void loadm(float m[4][4], uint32_t p) {
+    for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j += 2) {
+        uint32_t h = W(p + i*8 + j*2), l = W(p + 32 + i*8 + j*2);
+        m[i][j] = (int32_t)((h & 0xffff0000) | l >> 16) * (1.f/65536); m[i][j+1] = (int32_t)(h << 16 | (l & 0xffff)) * (1.f/65536);
+    }
+}
+static void matrix(uint32_t p, int proj, int load, int push) {
+    float m[4][4]; loadm(m, p);
+    if (proj) { if (load) memcpy(P, m, 64); else mul(P, m, P); }
+    else { if (push && sp < 15) { memcpy(M[sp+1], M[sp], 64); sp++; } if (load) memcpy(M[sp], m, 64); else mul(M[sp], m, M[sp]); }
+    dirty = 1;
+}
+static float rsqrt(float x) { union { float f; int32_t i; } u = { x }; u.i = 0x5f375a86 - (u.i >> 1); u.f *= 1.5f - .5f*x*u.f*u.f; u.f *= 1.5f - .5f*x*u.f*u.f; return u.f; }
+static void update(void) {
+    mul(C, M[sp], P);
+    for (int i = 0; i < nl; i++) {      // the lights into the model's space, to spare every normal a matrix
+        float v[3]; for (int k = 0; k < 3; k++) v[k] = M[sp][k][0]*ld[i][0] + M[sp][k][1]*ld[i][1] + M[sp][k][2]*ld[i][2];
+        float q = v[0]*v[0] + v[1]*v[1] + v[2]*v[2]; q = q > 0 ? rsqrt(q) * (1.f/128) : 0; for (int k = 0; k < 3; k++) ln[i][k] = v[k]*q;
+    }
+    dirty = 0;
+}
+static inline void project(V *v) {
+    float iw = 1.f / v->w; v->iw = iw; v->sx = vt[0] + v->x*iw*vs[0]; v->sy = vt[1] - v->y*iw*vs[1]; v->sz = vt[2] + v->z*iw*vs[2];
+}
+static void vertices(uint32_t p, int n, int at) {
+    if (dirty) update();
+    const int light = geo_kind == 2 ? mode & 0x20000 : mode & 0x20000, gen = mode & 0x40000, fog = mode & 0x10000;
+    N(geo_n.vtx += n);
+    for (V *v = vb + at; n > 0 && v < vb + 80; n--, v++, p += geo_kind == 3 ? 12 : 16) {
+        uint32_t a = W(p), b = W(p+4), t = W(p+8), c = geo_kind == 3 ? W(colours + (b & 0xff)) : W(p+12);
+        float x = (int16_t)(a >> 16), y = (int16_t)a, z = (int16_t)(b >> 16);
+        v->x = x*C[0][0] + y*C[1][0] + z*C[2][0] + C[3][0]; v->y = x*C[0][1] + y*C[1][1] + z*C[2][1] + C[3][1];
+        v->z = x*C[0][2] + y*C[1][2] + z*C[2][2] + C[3][2]; v->w = x*C[0][3] + y*C[1][3] + z*C[2][3] + C[3][3];
+        v->s = (int16_t)(t >> 16)*ts; v->t = (int16_t)t*tt; v->a = c & 255;
+        if (light && !geo_nolight) {
+            float nx = (int8_t)(c >> 24), ny = (int8_t)(c >> 16), nz = (int8_t)(c >> 8), r = lc[nl][0], g = lc[nl][1], bl = lc[nl][2]; N(geo_n.lit++);
+            for (int i = 0; i < nl; i++) { float d = nx*ln[i][0] + ny*ln[i][1] + nz*ln[i][2]; if (d > 0) { r += d*lc[i][0]; g += d*lc[i][1]; bl += d*lc[i][2]; } }
+            v->r = r > 255 ? 255 : r; v->g = g > 255 ? 255 : g; v->b = bl > 255 ? 255 : bl;
+            if (gen) { v->s = (nx*M[sp][0][0] + ny*M[sp][1][0] + nz*M[sp][2][0])*ts*4; v->t = (nx*M[sp][0][1] + ny*M[sp][1][1] + nz*M[sp][2][1])*tt*4; }
+        } else { v->r = c >> 24; v->g = (c >> 16) & 255; v->b = (c >> 8) & 255; }
+        float w = v->w; v->clip = (v->x < -w) | (v->x > w) << 1 | (v->y < -w) << 2 | (v->y > w) << 3 | (w < .01f) << 4 | (v->z > w) << 5
+            | (v->x < -2*w || v->x > 2*w || v->y < -2*w || v->y > 2*w) << 6;
+        if (w >= .01f) { project(v); if (fog) { float f = v->z*v->iw*128 + 128; v->a = f < 0 ? 0 : f > 255 ? 255 : f; } }
+    }
+}
+static inline int32_t fx(float v) { v *= 65536.f; return v > 2.147e9f ? 0x7fffffff : v < -2.147e9f ? (int32_t)0x80000000 : (int32_t)v; }
+static inline void pair(int32_t a, int32_t b, uint32_t *h, uint32_t *l) { *h = (a & 0xffff0000) | (uint32_t)b >> 16; *l = (uint32_t)a << 16 | (b & 0xffff); }
+#ifdef COUNT
+static double area(const V *a, const V *b, const V *c) {        // inside the scissor
+    double p[12][2] = {{a->sx,a->sy},{b->sx,b->sy},{c->sx,c->sy}}, q[12][2]; int n = 3;
+    for (int e = 0; e < 4; e++) { int m = 0, k = e & 1; double lim = sc[e], sg = e < 2 ? 1 : -1;
+        for (int i = 0; i < n; i++) { double *u = p[i], *v = p[(i+1)%n], du = (u[k]-lim)*sg, dv = (v[k]-lim)*sg;
+            if (du >= 0) { q[m][0] = u[0]; q[m++][1] = u[1]; }
+            if ((du >= 0) != (dv >= 0)) { double t = du/(du-dv); q[m][0] = u[0]+(v[0]-u[0])*t; q[m++][1] = u[1]+(v[1]-u[1])*t; } }
+        n = m; memcpy(p, q, sizeof p); }
+    double s = 0; for (int i = 0; i < n; i++) { int j = (i+1)%n; s += p[i][0]*p[j][1] - p[j][0]*p[i][1]; } return (s < 0 ? -s : s) / 2;
+}
+static void pixels(double a) { int c = omh >> 20 & 3; if (c == 0) geo_n.px1 += a; else if (c == 1) geo_n.px2 += a; else if (c == 2) geo_n.pxcopy += a; else geo_n.pxfill += a; }
+#endif
+static void setup(const V *a, const V *b, const V *c) {
+    const V *t;
+    if (a->sy > b->sy) { t = a; a = b; b = t; } if (b->sy > c->sy) { t = b; b = c; c = t; } if (a->sy > b->sy) { t = a; a = b; b = t; }
+    float hx = c->sx - a->sx, hy = c->sy - a->sy, mx = b->sx - a->sx, my = b->sy - a->sy, lx = c->sx - b->sx, ly = c->sy - b->sy;
+    float d = hx*my - hy*mx; if (d == 0 || hy == 0) return;
+    if (sc[3] <= a->sy || sc[1] >= c->sy) { N(geo_n.rejected++); return; }
+#ifdef COUNT
+    geo_n.drawn++; { double x = area(a, b, c); pixels(x); if (mode & 1) geo_n.pxz += x; } if (geo_draw) geo_draw(&a->sx, &b->sx, &c->sx);
+#endif
+#ifdef FABRIC       // the slopes are the FPGA's work: three corners of five words
+    { const V *q[3] = { a, b, c }; for (int i = 0; i < 3; i++) { const V *e = q[i]; emit((uint32_t)(int)(e->sx*4) << 16 | ((int)(e->sy*4) & 0xffff)); emit((uint32_t)(int)(e->s) << 16 | ((int)(e->t) & 0xffff)); emit((int)(e->sz*1024)); union { float f; uint32_t u; } w = { e->iw }; emit(w.u); emit((uint32_t)(int)e->r << 24 | (int)e->g << 16 | (int)e->b << 8 | (int)e->a); } return; }
+#endif
+    const float id = 1.f/d, eh = hx/hy, em = my > 0 ? mx/my : 0, el = ly > 0 ? lx/ly : 0, y0 = (float)(int)a->sy, f = y0 - a->sy;
+    const int z = mode & 1;
+    emit((uint32_t)(0xcc + texon*2 + z) << 24 | (d < 0) << 23 | ((int)(c->sy*4) & 0x3fff)); emit(((int)(b->sy*4) & 0x3fff) << 16 | ((int)(a->sy*4) & 0x3fff));
+    emit(fx(b->sx - ly*0)); emit(fx(el)); emit(fx(a->sx + f*eh)); emit(fx(eh)); emit(fx(a->sx + f*em)); emit(fx(em));
+    int32_t v[8], dx[8], de[8], dy[8]; int n = 4;
+#define A(i, va, vb_, vc) { float A0 = va, m = vb_ - A0, h = vc - A0, gx = (h*my - m*hy)*id, gy = (m*hx - h*mx)*id, ge = gy + gx*eh; v[i] = fx(A0 + f*ge); dx[i] = fx(gx); dy[i] = fx(gy); de[i] = fx(ge); }
+    A(0, a->r, b->r, c->r) A(1, a->g, b->g, c->g) A(2, a->b, b->b, c->b) A(3, a->a, b->a, c->a)
+    if (texon) { float k = a->iw; if (b->iw > k) k = b->iw; if (c->iw > k) k = c->iw; k = 1.f/k; const float wa = a->iw*k, wb = b->iw*k, wc = c->iw*k;
+        A(4, a->s*wa, b->s*wb, c->s*wc) A(5, a->t*wa, b->t*wb, c->t*wc) A(6, wa*32767, wb*32767, wc*32767) v[7] = dx[7] = dy[7] = de[7] = 0; n = 8; }
+    for (int i = 0; i < n; i += 4) { uint32_t w[16]; const int32_t *q[4] = { v, dx, de, dy };
+        for (int k = 0; k < 4; k++) { int j = k*4 + (k > 1 ? 0 : 0); pair(q[k][i], q[k][i+1], &w[j], &w[j+2]); pair(q[k][i+2], q[k][i+3], &w[j+1], &w[j+3]); }
+        for (int k = 0; k < 16; k++) emit(w[k]); }
+    if (z) { A(0, a->sz, b->sz, c->sz) emit(v[0]); emit(dx[0]); emit(de[0]); emit(dy[0]); }
+}
+static int clipto(V *p, int n, int plane) {
+    V q[12]; int m = 0;
+#define D(v) (plane == 0 ? (v).w - .01f : plane == 1 ? 2*(v).w + (v).x : plane == 2 ? 2*(v).w - (v).x : plane == 3 ? 2*(v).w + (v).y : 2*(v).w - (v).y)
+    for (int i = 0; i < n; i++) { const V *u = p + i, *v = p + (i + 1 == n ? 0 : i + 1); float du = D(*u), dv = D(*v);
+        if (du >= 0) q[m++] = *u;
+        if ((du >= 0) != (dv >= 0)) { float t = du/(du-dv); const float *fu = &u->x, *fv = &v->x; float *fq = &q[m++].x; for (int k = 0; k < 14; k++) fq[k] = fu[k] + (fv[k]-fu[k])*t; } }
+    memcpy(p, q, m*sizeof *p); return m;
+}
+static inline int facing(const V *a, const V *b, const V *c) {
+    float s = (b->sx - a->sx)*(c->sy - a->sy) - (c->sx - a->sx)*(b->sy - a->sy);
+    const int back = geo_kind == 2 ? 0x400 : 0x2000, front = geo_kind == 2 ? 0x200 : 0x1000;
+    return !((mode & back && s >= 0) || (mode & front && s <= 0));
+}
+static void tri(int i, int j, int k) {
+    if ((unsigned)i > 79 || (unsigned)j > 79 || (unsigned)k > 79) return;
+    const V *a = vb + i, *b = vb + j, *c = vb + k; N(geo_n.tri++);
+    if (a->clip & b->clip & c->clip & 0x3f) { N(geo_n.rejected++); return; }
+    if (!((a->clip | b->clip | c->clip) & 0x50)) { if (facing(a, b, c)) setup(a, b, c); else N(geo_n.culled++); return; }
+    V p[12]; p[0] = *a; p[1] = *b; p[2] = *c; int n = 3; N(geo_n.clipped++);
+    for (int e = 0; e < 5 && n >= 3; e++) n = clipto(p, n, e);
+    if (n < 3) return;
+    for (int e = 0; e < n; e++) project(p + e);
+    if (!facing(p, p+1, p+2)) { N(geo_n.culled++); return; }
+    for (int e = 1; e + 1 < n; e++) setup(p, p+e, p+e+1);
+}
+static void viewport(uint32_t p) {
+    uint32_t a = W(p), b = W(p+4), c = W(p+8), d = W(p+12);
+    vs[0] = (int16_t)(a >> 16)*.25f; vs[1] = (int16_t)a*.25f; vs[2] = (int16_t)(b >> 16)*32.f; vt[0] = (int16_t)(c >> 16)*.25f; vt[1] = (int16_t)c*.25f; vt[2] = (int16_t)(d >> 16)*32.f;
+}
+static void light(int i, uint32_t p) {
+    if ((unsigned)i > 8) return; uint32_t c = W(p), d = W(p+8);
+    lc[i][0] = c >> 24; lc[i][1] = (c >> 16) & 255; lc[i][2] = (c >> 8) & 255; ld[i][0] = (int8_t)(d >> 24); ld[i][1] = (int8_t)(d >> 16); ld[i][2] = (int8_t)(d >> 8); dirty = 1;
+}
+unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
+    uint32_t st[32]; int d = 0; R = rdram; o = o0 = out; oe = out + words; sp = 0; memset(seg, 0, sizeof seg); mode = 0; nl = 1; texon = 1; ts = tt = 1.f/64; dirty = 1; sc[0] = sc[1] = 0; sc[2] = 320; sc[3] = 240;
+    memset(vb, 0, sizeof vb); unsigned left = 400000; pc &= 0x7fffff;
+    while (left--) {
+        uint32_t a = W(pc), b = W(pc+4), op = a >> 24; pc += 8; N(geo_n.cmd++);
+        if (op >= 0xe4 && op != 0xe6 && op != 0xe7 && op != 0xe8 && op != 0xe9 || op == 0xe2 || op == 0xe3) {     // the RDP's own
+            if (geo_kind == 2 && (op == 0xe2 || op == 0xe3)) { if (op == 0xe3) { int len = (a & 255) + 1, sh = 32 - ((a >> 8) & 255) - len; if (sh >= 0 && sh < 32) { uint32_t m = (len > 31 ? ~0u : (1u << len) - 1) << sh; omh = (omh & ~m) | b; } } emit(a); emit(b); continue; }
+            if (op == 0xe4 || op == 0xe5) { emit(a); emit(b); emit(W(pc+4)); emit(W(pc+12)); N(geo_n.rect++);
+#ifdef COUNT
+                double x1 = (a >> 12 & 0xfff)/4., y1 = (a & 0xfff)/4., x0 = (b >> 12 & 0xfff)/4., y0 = (b & 0xfff)/4.; if (x1 > sc[2]) x1 = sc[2]; if (y1 > sc[3]) y1 = sc[3]; if (x1 > x0 && y1 > y0) pixels((x1-x0)*(y1-y0));
+#endif
+                pc += 16; continue; }
+            if (op == 0xed) { sc[0] = (a >> 12 & 0xfff)*.25f; sc[1] = (a & 0xfff)*.25f; sc[2] = (b >> 12 & 0xfff)*.25f; sc[3] = (b & 0xfff)*.25f; }
+            if (op == 0xef) omh = a;
+            if (op == 0xf6) { N(geo_n.rect++);
+#ifdef COUNT
+                double x1 = (a >> 14 & 0x3ff)+1, y1 = (a >> 2 & 0x3ff)+1, x0 = b >> 14 & 0x3ff, y0 = b >> 2 & 0x3ff; if (x1 > sc[2]) x1 = sc[2]; if (y1 > sc[3]) y1 = sc[3]; if (x1 > x0 && y1 > y0) pixels((x1-x0)*(y1-y0));
+#endif
+            }
+            emit(a); emit(b); continue;
+        }
+        if (op >= 0xe6 && op <= 0xe9) { emit(a); emit(b); continue; }
+        if (geo_kind == 2) switch (op) {
+            case 1: { int n = (a >> 12) & 255, e = (a >> 1) & 127; if (e >= n) vertices(phys(b), n, e - n); break; }
+            case 5: tri((a >> 17) & 127, (a >> 9) & 127, (a >> 1) & 127); break;
+            case 6: case 7: tri((a >> 17) & 127, (a >> 9) & 127, (a >> 1) & 127); tri((b >> 17) & 127, (b >> 9) & 127, (b >> 1) & 127); break;
+            case 0xd7: ts = (b >> 16)*(1.f/65536); tt = (b & 0xffff)*(1.f/65536); texon = (a >> 1 & 127) != 0; break;
+            case 0xd8: sp -= b / 64; if (sp < 0) sp = 0; dirty = 1; break;
+            case 0xd9: mode = (mode & a & 0xffffff) | b; break;
+            case 0xda: { int m = (a & 255) ^ 1; matrix(phys(b), m & 4, m & 2, m & 1); break; }
+            case 0xdb: { int i = (a >> 16) & 255; if (i == 6) seg[((a & 0xffff) >> 2) & 15] = b & 0xffffff; else if (i == 2) { nl = b / 24; if (nl > 8) nl = 8; dirty = 1; } break; }
+            case 0xdc: if ((a & 255) == 8) viewport(phys(b)); else if ((a & 255) == 10) light((int)((a >> 8 & 255)*8)/24 - 2, phys(b)); break;
+            case 0xde: if (!((a >> 16) & 1) && d < 32) st[d++] = pc; pc = phys(b); break;
+            case 0xdf: if (!d) return o - o0; pc = st[--d]; break;
+            default: if (op >= 0x10 && op < 0x20) { uint64_t x = (uint64_t)a << 32 | b; for (int i = 0; i < 4; i++, x >>= 15) if (x & 0x7fff) tri(x & 31, x >> 5 & 31, x >> 10 & 31); }
+        } else switch (op) {
+            case 1: { int m = (a >> 16) & 255; matrix(phys(b), m & 1, m & 2, m & 4); break; }
+            case 3: { int i = (a >> 16) & 255; if (i == 0x80) viewport(phys(b)); else if (i >= 0x86 && i <= 0x94) light((i - 0x86) / 2, phys(b)); break; }
+            case 4: if (geo_kind == 1) vertices(phys(b), (a >> 10) & 63, (a >> 17) & 127); else vertices(phys(b), ((a >> 20) & 15) + 1, (a >> 16) & 15); break;
+            case 6: if (!((a >> 16) & 1) && d < 32) st[d++] = pc; pc = phys(b); break;
+            case 7: colours = phys(b); break;
+            case 0xb1: if (geo_kind == 1) { tri((a >> 17) & 127, (a >> 9) & 127, (a >> 1) & 127); tri((b >> 17) & 127, (b >> 9) & 127, (b >> 1) & 127); }
+                else for (int i = 0; i < 4; i++) { int x = b >> i*8 & 15, y = b >> (i*8+4) & 15, z = a >> i*4 & 15; if (x | y | z) tri(x, y, z); } break;
+            case 0xb5: if (geo_kind == 1) { tri((b >> 25) & 127, (b >> 17) & 127, (b >> 9) & 127); tri((b >> 9) & 127, (b >> 1) & 127, (b >> 25) & 127); } break;
+            case 0xb6: mode &= ~b; break;
+            case 0xb7: mode |= b; break;
+            case 0xb8: if (!d) return o - o0; pc = st[--d]; break;
+            case 0xba: { int s = (a >> 8) & 255, l = a & 255; uint32_t m = (l > 31 ? ~0u : (1u << l) - 1) << s; omh = (omh & ~m) | b; emit(a); emit(b); break; }
+            case 0xb9: emit(a); emit(b); break;
+            case 0xbb: ts = (b >> 16)*(1.f/65536); tt = (b & 0xffff)*(1.f/65536); texon = a & 1; break;
+            case 0xbc: { int i = a & 255; if (i == 6) seg[(a >> 10) & 15] = b & 0xffffff; else if (i == 2) { nl = (int)((b - 0x80000000u) >> 5) - 1; if (nl < 0) nl = 0; if (nl > 8) nl = 8; dirty = 1; } break; }
+            case 0xbd: if (sp) sp--; dirty = 1; break;
+            case 0xbf: { int k = geo_kind == 1 ? 2 : 10; tri((b >> 16 & 255)/k, (b >> 8 & 255)/k, (b & 255)/k); break; }
+        }
+    }
+    return o - o0;
+}
