@@ -32,7 +32,8 @@ static std::vector<u32> cm; static std::vector<u8> mm; static u32 cimg, cwid; st
 static u32 CB = 0x410000;
 static bool loadrdp(const char* n) { FILE* f = fopen(n, "rb"); if (!f) return false; u32 h[2]; if (fread(h, 4, 2, f) != 2) return false; cm.resize(h[0]); mm.resize(8 << 20); size_t a = fread(cm.data(), 4, h[0], f), b = fread(mm.data(), 1, mm.size(), f); fclose(f);
     static const unsigned char len[64] = { 1,1,1,1,1,1,1,1, 4,6,12,14,12,14,20,22, 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, 1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1 };
-    u32 z = 0; for (size_t i = 0; i < cm.size(); i += len[cm[i] >> 24 & 63] * 2) { if ((cm[i] >> 24 & 63) == 0x3e) z = cm[i + 1] & 0xffffff; } for (size_t i = 0; i < cm.size(); i += len[cm[i] >> 24 & 63] * 2) if ((cm[i] >> 24 & 63) == 0x3f && (cm[i + 1] & 0xffffff) != z) { cimg = cm[i + 1] & 0xffffff; cwid = (cm[i] & 1023) + 1; } return a && b; }
+    auto LEN = [&](u32 w) { return w >> 30 == 2 ? 16 : len[w >> 24 & 63] * 2; };            // a short triangle: study/rsp/setup.v
+    u32 z = 0; for (size_t i = 0; i < cm.size(); i += LEN(cm[i])) { if ((cm[i] >> 24 & 63) == 0x3e) z = cm[i + 1] & 0xffffff; } for (size_t i = 0; i < cm.size(); i += LEN(cm[i])) if ((cm[i] >> 24 & 63) == 0x3f && (cm[i + 1] & 0xffffff) != z) { cimg = cm[i + 1] & 0xffffff; cwid = (cm[i] & 1023) + 1; } return a && b; }
 template<class V> static void place(V& d) { for (size_t i = 0; i < mm.size(); i++) d[i] = mm[i ^ 3]; for (size_t i = 0; i < cm.size(); i++) for (int k = 0; k < 4; k++) d[CB + i * 4 + k] = cm[i] >> (24 - 8 * k); }
 template<class V> static void shotp(V& d, const char* n) { FILE* o = fopen(n, "wb"); fprintf(o, "P6 %u 240 255\n", cwid); for (u32 i = 0; i < cwid * 240; i++) { u32 a = (cimg + i * 2) & 0xffffff; u32 v = d[a] << 8 | d[a + 1]; u8 p[3] = { u8((v >> 11) * 8), u8((v >> 6 & 31) * 8), u8((v >> 1 & 31) * 8) }; fwrite(p, 1, 3, o); } fclose(o); }
 #define R(x) r->n64_sys__DOT__n64__DOT__irdp__DOT__##x

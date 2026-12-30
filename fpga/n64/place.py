@@ -12,9 +12,16 @@ BOXES = {"pins": (0, 12), "ddr3": (0, int(os.environ.get("DDR3_X", 54))), "conso
 BOXES["rams"] = (int(os.environ.get("RAM_X", BOXES["console"][0])), 180)
 for name, (x0, x1) in BOXES.items():
     ctx.createRectangularRegion(name, x0, 0, x1, Y_LAST)
+# the AE350 stands in the top right corner, X159 Y0: its bus beside it, its window's handshake, which goes through it in one
+# clock, closest (study/ae350/). Its bridge's other half goes with the console: that part's name is also given to the DDR3
+# controller's 256 registers of what was read, and in a box of its own no seed of eight found room for them. AE_BOX=0: all of
+# it goes with the console
+AE = {"ae": (105, 0, 180, 50), "ae.win": (145, 0, 180, 26)} if os.environ.get("AE_BOX", "1") != "0" else {}
+for name, box in AE.items():
+    ctx.createRectangularRegion(name, *box)
 FIXED = ("PLL", "IOB", "IBUF", "OBUF", "TBUF", "IOBUF", "GSR", "BUFG", "PINCFG", "GND", "VCC", "GOWIN_GND", "GOWIN_VCC",
-         "DQS", "DDRDLL", "CLKDIV", "OSER8", "OSER8_MEM", "IDES8_MEM", "IODELAY", "ELVDS_OBUF", "ELVDS_IOBUF")
-n = {k: 0 for k in BOXES}
+         "DQS", "DDRDLL", "AE350_SOC", "CLKDIV", "OSER8", "OSER8_MEM", "IDES8_MEM", "IODELAY", "ELVDS_OBUF", "ELVDS_IOBUF")
+n = {k: 0 for k in [*BOXES, *AE]}
 # Two of three images with the regions alone read a lane wrong at every single read, so the
 # DDR3's logic also goes exactly where an image that works has it (ddr3_lock.py). A changed
 # DDR3 has cells the list does not know: those are placed freely in the region, and counted;
@@ -77,6 +84,10 @@ regs = os.environ.get("LOCK") == "regs"
 if regs:
     lock = registers()
 def box_of(name):
+    if name.startswith("ae."):
+        return "console" if not AE or name.startswith(("ae.px.", "ae.rq.", "ae.a_")) else "ae.win" if name.startswith("ae.win.") else "ae"
+    if AE and name.startswith(("n64.h_dat_", "n64.h_adr_")):          # the window's registers, by the names of their wires
+        return "ae.win"
     if name.startswith(("bnd_lo", "bnd_hi")):
         return "pins"
     if name.startswith(("core.", "glue.", "n64.mem.")):
@@ -99,7 +110,7 @@ for name, cell in ctx.cells:
     if box is None:
         continue
     moved += box != box_of(name)
-    if (box != "console" or os.environ.get("LOCK") == "all") and (lock or regs):
+    if (box != "console" and box not in AE or os.environ.get("LOCK") == "all") and (lock or regs):
         t, b = where(name, cell.type)
         if t == cell.type:
             cell.setAttr("BEL", b)

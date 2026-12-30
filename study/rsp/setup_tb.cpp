@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// setup_tb SNAP KIND OUT.rdp: a snapshot's display list by geo.c and setup.v, as a frame for study/rdp/play.sh.
+// setup_tb SNAP KIND OUT.rdp: a snapshot's display list by geo.c and setup.v, as a frame for study/rdp/play.sh; with a fourth word, as geo.c gives it.
 // setup_tb [PACK]: setup.v beside the same sums in long double. Random triangles, and those of a pack's display lists by geo.c, with the
 // stream's other commands between them and both sides stalling at random. What it gives is compared where it matters, at the triangle's
 // corners, as the RDP gets there: from a's scanline down the long edge and then across.
@@ -74,14 +74,15 @@ static void report(const char* n) {
 }
 int main(int argc, char** argv) {
     int bad = 0;
+    static u32 o[65536]; u32 n_o = 0;
     auto list = [&](const char* n, uint8_t* R, u32 at) {
-        static u32 o[65536]; u32 w = geo_list(R, at, o, 65536);
+        u32 w = n_o = geo_list(R, at, o, 65536);
         for (u32 i = 0; i < w;) if (o[i] >> 30 != 3) { if (o[i] >> 27 != 0x11) { printf("%s: word %u is %08x, no command\n", n, i, o[i]); exit(1); } Tri T; memcpy(T.w, o + i, 64); add(T); i += 16; }
             else { int c = o[i] >> 24 & 0x3f, l = c == 0x24 || c == 0x25 ? 2 : 1; std::vector<u64> v; for (int k = 0; k < l; k++) v.push_back(u64(o[i + 2 * k]) << 32 | o[i + 2 * k + 1]); raw(v); i += 2 * l; }
     };
-    if (argc == 4) {
+    if (argc >= 4) {
         static uint8_t R[0x801000]; FILE* f = fopen(argv[1], "rb"); if (!f || fread(R, sizeof R, 1, f) != 1) return 1; fclose(f); geo_kind = atoi(argv[2]);
-        list(argv[1], R, *(u32*)(R + 0x800ff0)); run(false); std::vector<u32> w; for (u64 x : out) { w.push_back(x >> 32); w.push_back(x); }
+        list(argv[1], R, *(u32*)(R + 0x800ff0)); run(false); std::vector<u32> w; for (u64 x : out) { w.push_back(x >> 32); w.push_back(x); } if (argc == 5) w.assign(o, o + n_o);
         if ((w[w.size() - 2] >> 24 & 63) != 0x29) { w.push_back(0xe9000000); w.push_back(0); }
         f = fopen(argv[3], "wb"); u32 h[2] = { u32(w.size()), 0 }; fwrite(h, 8, 1, f); fwrite(w.data(), 4, w.size(), f); fwrite(R, 1, 0x800000, f); fclose(f); printf("%zu triangles, %zu words\n", tris.size(), w.size()); return 0;
     }

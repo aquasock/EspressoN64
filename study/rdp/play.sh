@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# play.sh new|old|mister FRAME.rdp...: ticks the RDP needs for frames that record.c kept, in simulation:
-# of the RDP here, of study/console's, whose ninth bits are in the DDR3, or of MiSTer's as it is.
+# play.sh new|short|old|mister FRAME.rdp...: ticks the RDP needs for frames that record.c kept, in simulation:
+# of the RDP here, of it with study/rsp/setup.v before it for lists of short triangles, of study/console's, whose ninth bits are in the DDR3, or of MiSTer's as it is.
 # After measure/setup.sh and boot/build.sh for build/hello.z64. JOBS=12 frames at once; LIM ticks at most.
 # TRACES=DIR has a CPU beside the RDP, from DIR/FRAME.cpu.
 # What each leaves is in build/rdp/KIND/; compare.py says whether two kinds left the same.
@@ -13,10 +13,11 @@ if [[ ! -x $d/sim || -n $(find "$here" "$root/rtl" -newer "$d/sim" -name '*.[vch
     case $kind in
         mister) two=1; two_top=n64top ver=$root/rtl/gowin/altera.v cpp=mister rtl="$root/rtl/*.vhd";;
         old) rtl="$root/study/console/*.vhd $root/rtl/*.vhd"; cpp=player; ver="$root/rtl/gowin/altera.v $root/rtl/gowin/n64_mem.v $root/rtl/gowin/n64_sys.v";;
-        new) cat "$here/RDP_fetch.vhd" "$here/RDP_FBread.vhd" >"$d/rtl/RDP_FBread.vhd"         # a file more than MiSTer's list has
+        new|short) cat "$here/RDP_fetch.vhd" "$here/RDP_FBread.vhd" >"$d/rtl/RDP_FBread.vhd"         # a file more than MiSTer's list has
             rtl="$d/rtl/RDP_FBread.vhd $here/RDP.vhd $here/RDP_raster.vhd $here/RDP_pipeline.vhd $here/RDP_TexTile.vhd $here/RDP_TexSingle.vhd $here/RDP_raster_perspcorr.vhd"
             for f in "$root"/study/console/*.vhd "$root"/rtl/*.vhd; do [[ " $rtl" == */$(basename "$f")* ]] || rtl+=" $f"; done
-            top=$here/n64top.vhd cpp=player; ver="$root/rtl/gowin/altera.v $here/n64_mem.v $here/n64_nine.v $here/n64_pic.v $here/n64_sys.v"
+            [[ $kind == new ]] || { cp "$root/build/n64/src/rtl/RDP_command.vhd" "$d/rtl/"; python3 "$here/../ae350/edit.py" "$d/rtl/RDP_command.vhd"; rtl+=" $d/rtl/RDP_command.vhd"; }
+            top=$here/n64top.vhd cpp=player; ver="$root/rtl/gowin/altera.v $here/n64_mem.v $here/n64_nine.v $here/n64_pic.v $here/n64_sys.v"; [[ $kind == new ]] || ver+=" $here/../rsp/setup.v"
             lib="$d/obj_t/libVddr3_time.a -CFLAGS -I$d/obj_t";;
     esac
     cd "$root/build/n64"; wd=wrdp_$kind; f="--std=08 -frelaxed --workdir=$wd -P$wd"

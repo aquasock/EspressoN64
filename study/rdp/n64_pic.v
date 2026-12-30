@@ -102,7 +102,8 @@ module n64_pic (
     reg  [12:0] ra = 13'd0;                                 // the block of the picture asked for
     reg  [7:0]  asked = 8'd240, back = 8'd0, shown = 8'd0;  // lines
     reg  [4:0]  ab = 5'd0, bb = 5'd0;                       // blocks of the line asked for, come back
-    reg  [3:0]  way = 4'd0;                                 // blocks under way
+    reg  [3:0]  way = 4'd0;                                 // blocks under way, or come back a clock ago: only ever too many
+    reg         got = 1'b0;
     reg         was = 1'b0;                                 // reading, a clock ago: `room` is old
     (* async_reg = "true" *) reg [2:0] ns = 3'd0, ls = 3'd0;
     reg         nf = 1'b0, ld = 1'b0, start = 1'b0;         // the port's frame, its line pair is over
@@ -126,7 +127,7 @@ module n64_pic (
             ab <= ab == 5'd19 ? 5'd0 : ab + 1'b1;
             if (ab == 5'd19) asked <= asked + 1'b1;
         end
-        way <= way + r_use - p_got;
+        got <= p_got; way <= way + r_use - got;
         was <= reading;
         if (!reading) reading <= want && !q_v && !run && (turn || !(|there[N:5])); else if (r_use && &ra[1:0]) reading <= 1'b0;
         if (p_got) begin bb <= bb == 5'd19 ? 5'd0 : bb + 1'b1; if (bb == 5'd19) back <= back + 1'b1; end
@@ -141,7 +142,7 @@ module n64_pic (
             finished <= 1'b0; whole <= wbuf; have <= 1'b1; wbuf <= 2'd3 - wbuf - rbuf;
         end
         if (prst) begin
-            p_have <= 1'b0; finished <= 1'b0; have <= 1'b0; asked <= 8'd240; way <= 4'd0; ab <= 5'd0; bb <= 5'd0; room <= 1'b0; start <= 1'b0; reading <= 1'b0;
+            p_have <= 1'b0; finished <= 1'b0; have <= 1'b0; asked <= 8'd240; way <= 4'd0; got <= 1'b0; ab <= 5'd0; bb <= 5'd0; room <= 1'b0; start <= 1'b0; reading <= 1'b0;
             wbuf <= 2'd0; whole <= 2'd1; rbuf <= 2'd1;
         end
     end

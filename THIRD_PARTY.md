@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | `rtl/*.vhd`, `study/console/*.vhd`, `study/rdp/*.vhd` and the ports in `study/cpu/cpu_tang.vhd` and `study/full/cpu_tang.vhd`, changed for this FPGA, and what `measure/setup.sh` fetches | [N64_MiSTer](https://github.com/MiSTer-devel/N64_MiSTer) by Robert Peip, at the commit in `measure/upstream` | GPL-3.0 |
 | `rtl/ddr3/`, `fpga/n64/ddr3_boundary_check.py`, and the DDR3's pins, clocks and pads in `fpga/n64/top.v` and `top.cst` | [EspressoTang](https://github.com/aquasock/EspressoTang) at `e2d8907`, from [TinyVCMI](https://github.com/aquasock/TinyVCMI) | GPL-3.0-only |
+| `study/ae350/ahb_*.v` and the ties of the AE350 in `study/ae350/ae350_rsp.v` | EspressoTang at `e2d8907`, from TinyVCMI and TinyNES, changed here | GPL-3.0-only |
 | `rtl/gowin/dvi_tx.v` | TinyVCMI | GPL-3.0-only |
 | `fpga/nextpnr/`, changes to [nextpnr](https://github.com/YosysHQ/nextpnr) | made here | ISC, as nextpnr |
 | `fpga/apicula/`, a change to [Apicula](https://github.com/YosysHQ/apicula) | made here | MIT, as Apicula |

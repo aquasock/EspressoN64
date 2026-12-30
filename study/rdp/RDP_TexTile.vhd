@@ -26,6 +26,7 @@ entity RDP_TexTile is
       pre_shift  : in unsigned(3 downto 0);
       pre_mask   : in unsigned(9 downto 0);
       pre_none   : in std_logic;
+      lim_next   : in std_logic;       -- whether the texel q_re is taken for now is to be clamped
       tile_shift           : in  unsigned(3 downto 0);
             
       index_out            : out unsigned(9 downto 0) := (others => '0');
@@ -87,7 +88,8 @@ architecture arch of RDP_TexTile is
 
    signal shifted, s1_sh, s2_sh : signed(15 downto 0);
    signal relative, s1_re, s2_re : signed(16 downto 0);
-   signal over, q_over, s1_ov, s2_ov : std_logic := '0';
+   signal over, s1_ov, s2_ov : std_logic := '0';
+   signal q_hi, q_lo : std_logic := '0';     -- above the tile's end, below its start, and it clamps
    signal q_re : signed(16 downto 0) := (others => '0');
 begin
    process (clk1x)
@@ -96,9 +98,9 @@ begin
          if (trigger = '1') then s1_ov <= over; s1_re <= relative; end if;
          if (step2 = '1') then s2_ov <= over; s2_re <= relative; end if;
          if (trigger = '1') then
-            if (settings_otherModes.cycleType = "01") then q_over <= s2_ov; q_re <= s2_re; else q_over <= over; q_re <= relative; end if;
+            if (settings_otherModes.cycleType = "01") then q_hi <= s2_ov and lim_next; q_lo <= s2_re(16) and not s2_ov and lim_next; q_re <= s2_re; else q_hi <= over and lim_next; q_lo <= relative(16) and not over and lim_next; q_re <= relative; end if;
          elsif (step2 = '1') then
-            q_over <= s1_ov; q_re <= s1_re;
+            q_hi <= s1_ov and lim_next; q_lo <= s1_re(16) and not s1_ov and lim_next; q_re <= s1_re;
          end if;
       end if;
    end process;
@@ -131,16 +133,12 @@ begin
       clamp_index <= unsigned(q_relative(15 downto 5));
       frac        <= unsigned(q_relative(4 downto 0));
    
-      if (settings_otherModes.cycleType(1) = '0') then -- only in non-copy mode
-         if (tile_clamp = '1' or pre_none = '1') then
-            if (q_over = '1') then
-               clamp_index <= clampMax(clampMax'left) & clampMax;
-               frac        <= (others => '0');
-            elsif (q_relative < 0) then
-               clamp_index <= (others => '0');
-               frac        <= (others => '0');
-            end if;
-         end if;
+      if (q_hi = '1') then
+         clamp_index <= clampMax(clampMax'left) & clampMax;
+         frac        <= (others => '0');
+      elsif (q_lo = '1') then
+         clamp_index <= (others => '0');
+         frac        <= (others => '0');
       end if;
       
    end process;

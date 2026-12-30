@@ -293,6 +293,7 @@ architecture arch of RDP_pipeline is
    signal pS_shift, pS0_shift, pS1_shift : unsigned(3 downto 0);
    signal pS_mask, pS0_mask, pS1_mask : unsigned(9 downto 0);
    signal pS_none, pS0_none, pS1_none : std_logic;
+   signal pS_lim, pT_lim : std_logic;
    signal pT_max, pT0_max, pT1_max : unsigned(9 downto 0);
    signal pT_shift, pT0_shift, pT1_shift : unsigned(3 downto 0);
    signal pT_mask, pT0_mask, pT1_mask : unsigned(9 downto 0);
@@ -789,6 +790,19 @@ begin
    iRDP_TexCoordClamp_T : entity work.RDP_TexCoordClamp port map (clk1x, pipeIn_trigger, texture_T_unclamped, texture_T_clamped);
     
    -- STAGE_TEXCOORD
+   -- of the tile that settings_tile_1b takes at the same clock; copies do not clamp
+   process (all)
+      variable s, t : std_logic;
+   begin
+      if (pipeIn_trigger = '0') then
+         s := settings_tile0_2.Tile_clampS or pS0_none; t := settings_tile0_2.Tile_clampT or pT0_none;
+      elsif (settings_otherModes.cycleType = "01") then
+         s := settings_tile1_2.Tile_clampS or pS1_none; t := settings_tile1_2.Tile_clampT or pT1_none;
+      else
+         s := settings_tile0_1.Tile_clampS or f_none(settings_tile0_1.Tile_maskS); t := settings_tile0_1.Tile_clampT or f_none(settings_tile0_1.Tile_maskT);
+      end if;
+      pS_lim <= s and not settings_otherModes.cycleType(1); pT_lim <= t and not settings_otherModes.cycleType(1);
+   end process;
    iRDP_TexTile_S: entity work.RDP_TexTile
    port map
    (
@@ -811,6 +825,7 @@ begin
       pre_shift => pS_shift,
       pre_mask => pS_mask,
       pre_none => pS_none,
+      lim_next => pS_lim,
       tile_shift           => settings_tile_1.Tile_shiftS, 
                            
       index_out            => texture_S_index,
@@ -843,6 +858,7 @@ begin
       pre_shift => pT_shift,
       pre_mask => pT_mask,
       pre_none => pT_none,
+      lim_next => pT_lim,
       tile_shift           => settings_tile_1.Tile_shiftT, 
                            
       index_out            => texture_T_index,
