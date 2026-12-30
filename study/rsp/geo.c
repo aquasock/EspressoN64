@@ -14,9 +14,24 @@ static V vb[80];
 static float P[4][4], M[16][4][4], C[4][4], vs[3], vt[3], ld[9][3], lc[9][3], ln[9][3], ts, tt, fm, fo;     // fm, fo: how fog goes with depth
 static int sp, dirty, nl, texon, tile; static const V *flat;      /* the header's level and tile; whose colour all of a triangle has */ static uint32_t seg[16], mode, omh, oml, colours; static float sc[4];
 static uint8_t *R; static uint32_t *o, *oe, *o0;
-#define W(a) (*(const uint32_t *)(R + ((a) & 0x7ffffc)))
+// BIG: the memory as the console has it, a word's high byte first. 2: with the A25's DSP instructions, SWAP8 and SWAP16
+#if BIG == 2
+#include "a25.h"
+#endif
+#ifndef BIG
+#define BE(v) (v)
+#else
+static inline uint32_t BE(uint32_t v) {
+#if BIG == 2
+    A25_BSWAP32(v); return v;
+#else
+    v = v >> 16 | v << 16; return (v >> 8 & 0xff00ff) | (v & 0xff00ff) << 8;
+#endif
+}
+#endif
+#define W(a) BE(*(const uint32_t *)(R + ((a) & 0x7ffffc)))
 static inline uint32_t phys(uint32_t a) { return (seg[(a >> 24) & 15] + (a & 0xffffff)) & 0x7fffff; }
-static inline void emit(uint32_t v) { *o++ = v; if (o == oe) o = o0; N(geo_n.words++); }
+static inline void emit(uint32_t v) { *o++ = BE(v); if (o == oe) o = o0; N(geo_n.words++); }
 static void mul(float d[4][4], float a[4][4], float b[4][4]) {
     float t[4][4]; for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) t[i][j] = a[i][0]*b[0][j] + a[i][1]*b[1][j] + a[i][2]*b[2][j] + a[i][3]*b[3][j];
     memcpy(d, t, 64);

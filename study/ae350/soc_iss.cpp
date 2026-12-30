@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// An RV32IM processor for soc_iss.v, 11 cycles to a clock of the bus and an instruction to a cycle, with two caches of 32 KiB, four
+// An RV32IMF processor, with the A25's SWAP8 and SWAP16, for soc_iss.v, 11 cycles to a clock of the bus and an instruction to a cycle, with two caches of 32 KiB, four
 // ways of 32-byte lines, the data's written back late, so that a program that forgets to is found out. One transfer at a time.
 // Not the AE350's timing. mimpid is "SIM", for a program that wants to wait less here.
 #include <cstdint>
@@ -11,7 +11,9 @@
 typedef uint32_t u32; typedef uint64_t u64; typedef int32_t i32;
 static ucontext_t bus, cpu; static char stack[1 << 18]; static bool begun;
 static struct { int kind; u32 a; bool w; int z; u64 d; bool err; } q;            // what the processor asks of the bus; kind 0: a clock goes by
-static u64 cycles; static u32 x[32], pc, mc, mtvec, mepc, mcause, mtval, mstatus, mie, mscratch;
+static float fl(u32 v) { float f; memcpy(&f, &v, 4); return f; }
+static u32 un(float f) { u32 v; memcpy(&v, &f, 4); return f != f ? 0x7fc00000 : v; }
+static u64 cycles; static u32 f[32], x[32], pc, mc, mtvec, mepc, mcause, mtval, mstatus, mie, mscratch;
 static u64 ask(int kind, u32 a, bool w, int z, u64 d) { q = {kind, a, w, z, d, false}; swapcontext(&cpu, &bus); return q.d; }
 struct Line { u32 tag; bool v, dirty; uint8_t b[32]; }; static Line ic[256][4], dc[256][4]; static int rot;
 static void die(const char* s, u32 a) { printf("ae350: %s %08x at %08x\n", s, a, pc); fflush(stdout); exit(1); }
@@ -66,6 +68,15 @@ static void run() {
             if (r ? f7 != 0 && !(f7 == 32 && (f3 == 0 || f3 == 5)) : (f3 == 1 && f7) || (f3 == 5 && f7 & ~32)) die("unknown instruction", i);
             switch (f3) { case 0: v = r && f7 ? a - c : a + c; break; case 1: v = a << (c & 31); break; case 2: v = (i32)a < (i32)c; break; case 3: v = a < c; break; case 4: v = a ^ c; break;
                 case 5: v = f7 ? (u32)((i32)a >> (c & 31)) : a >> (c & 31); break; case 6: v = a | c; break; case 7: v = a & c; } break; }
+        case 0x7f: { u32 k = i >> 20 & 31; if (f7 != 0x56 || f3 || (k != 24 && k != 25)) die("unknown instruction", i); v = k == 24 ? (a >> 8 & 0xff00ff) | (a & 0xff00ff) << 8 : a >> 16 | a << 16; break; }
+        case 0x07: case 0x27: if (f3 != 2 || !(mstatus & 0x6000)) die("unknown instruction", i); if (op == 7) f[rd] = load(a + im, 2); else store(a + (((i32)i >> 25 << 5) | rd), 2, f[i >> 20 & 31]); wr = false; break;
+        case 0x53: { if (!(mstatus & 0x6000)) die("no FPU", i); int r1 = i >> 15 & 31, r2 = i >> 20 & 31; float p = fl(f[r1]), q = fl(f[r2]); u32 fv = 0; bool toi = false;
+            switch (f7) { case 0x00: fv = un(p + q); break; case 0x04: fv = un(p - q); break; case 0x08: fv = un(p * q); break; case 0x0c: fv = un(p / q); break; case 0x2c: fv = un(__builtin_sqrtf(p)); break;
+                case 0x10: fv = (f[r1] & 0x7fffffff) | ((f3 == 0 ? f[r2] : f3 == 1 ? ~f[r2] : f[r1] ^ f[r2]) & 0x80000000); break; case 0x14: fv = un(f3 ? (p > q ? p : q) : (p < q ? p : q)); break;
+                case 0x60: if (f3 != 1) die("a rounding", i); toi = true; v = r2 ? (p >= 4294967296.f || p != p ? ~0u : p <= 0 ? 0 : (u32)p) : p >= 2147483648.f || p != p ? 0x7fffffff : p < -2147483648.f ? 0x80000000 : (u32)(i32)p; break;
+                case 0x68: fv = un(r2 ? (float)a : (float)(i32)a); break; case 0x70: if (f3) die("unknown instruction", i); toi = true; v = f[r1]; break; case 0x78: fv = a; break;
+                case 0x50: toi = true; v = f3 == 2 ? p == q : f3 == 1 ? p < q : p <= q; break; default: die("unknown instruction", i); }
+            if (!toi) { f[rd] = fv; wr = false; } break; }
         case 0x0f: if (f3 == 1) for (auto& s : ic) for (auto& l : s) l.v = false; wr = false; break;
         case 0x73: if (i == 0x30200073) { np = mepc; wr = false; } else if (f3) { u32 s = f3 & 4 ? i >> 15 & 31 : a, o = csr(i >> 20, false, 0); int k = f3 & 3; if (k == 1 || (i >> 15 & 31)) csr(i >> 20, true, k == 1 ? s : k == 2 ? o | s : o & ~s); v = o; } else die("unknown instruction", i); break;
         default: die("unknown instruction", i);

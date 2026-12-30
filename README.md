@@ -56,7 +56,7 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
 
 ## The study: how to reach a real console's speed
 
-`study/` holds what logs 4 to 19 measured. Nothing in it is part of the image that runs.
+`study/` holds what logs 4 to 20 measured. Nothing in it is part of the image that runs.
 
 - `study/core/` is a small integer CPU of nine short steps with a second cache for code and
   data, to see what this FPGA can do: `check.sh` runs random programs on it beside an
@@ -79,11 +79,13 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   checks it against exact sums, `setup_speed.sh SEED...` routes it alone.
 - `study/ae350/` is the console of `study/full/` with the AE350 in the place of the RSP and `study/rsp/setup.v`
   in front of the RDP. `ae350_rsp.v` says what the AE350 sees and where. `sim.sh` simulates it, with a
-  bus master in the place of the AE350 and then with an RV32IM processor (`soc_iss.cpp`) that runs the
+  bus master in the place of the AE350 and then with an RV32IMF processor (`soc_iss.cpp`) that runs the
   AE350's own program. `build.sh SEED...` routes it, at 76% of the slots.
   `pack.py` puts a program for the AE350 behind a cartridge, where its boot ROM finds it. `test.sh OUT.z64`
   makes the test of all its ways into the console, which passes on the board; `test.py` reads what it says. `trim.py` leaves the diagnostics out of the DDR3's logic, and `trim_test.sh` compares
-  the training with and without them. The AE350 does not do the RSP's work yet.
+  the training with and without them. `speed.sh OUT.z64 JOBS.pak` makes a cartridge that
+  times `geo.c` on recorded jobs inside the console, and `speed.py` reads what it says. The AE350 does
+  not do the RSP's work in a game yet.
 - `fpga/sta.py` judges a routed design, `fpga/path.py` shows its slowest paths cell by cell.
 - `study/ddr3/latency.sh` measures how long a read waits in the DDR3 controller.
 - `study/console/build.sh SEED...` builds the console without its RSP and with the CPU on
