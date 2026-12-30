@@ -14,4 +14,6 @@ EspressoN64.
 
 Used but not in this repository: [nemu64-test](https://github.com/thelemmy/nemu64-test)
 (MIT), whose cartridge starts with libdragon's IPL3,
-[mupen64plus-rsp-hle](https://github.com/mupen64plus/mupen64plus-rsp-hle) (GPL-2.0-or-later) and the toolchain.
+[mupen64plus-rsp-hle](https://github.com/mupen64plus/mupen64plus-rsp-hle) (GPL-2.0-or-later), which
+`study/ae350/rsp.sh` builds into the AE350's program from a copy of its own, the testbench of TinyVCMI's AE350
+bridge, and the toolchain.

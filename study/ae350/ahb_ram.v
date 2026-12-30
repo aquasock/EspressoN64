@@ -37,8 +37,9 @@
 // sd_ldata, the buffer's doubleword sd_ldw, is registered into HRDATA then.
 // A SEQ beat is in its predecessor's line unless it starts a line
 // (HADDR[4:0] 0) in a burst that is not a wrapping burst of at most 32
-// bytes. The decision uses only HTRANS, HBURST, HSIZE, HADDR[4:0] and
-// registers, so no address compare sits on the macro's outputs. sd_addr
+// bytes. That and the doubleword are worked out as the beat before is
+// accepted, so of the macro's outputs only HTRANS and HWRITE decide, and
+// none reaches HRDATA. sd_addr
 // and sd_lanes hold the transfer last accepted, and sd_wdata is the bus's
 // write data. Simulation-only: MUT_SEQLINE takes every SEQ beat to be in
 // its predecessor's line; tb_ahb_ddr3 must fail it.
@@ -88,22 +89,35 @@ module ahb_ram #(
     reg [4:0] stage = 5'b00000;
     wire sd_win = (haddr >> SDRAM_SPAN_BITS) == (SDRAM_BASE >> SDRAM_SPAN_BITS);
     assign sd_wdata = hwdata;
-    assign sd_ldw = haddr[4:3];
     reg sd_rd = 1'b0;                       // the transfer last accepted was a DDR3 read
-`ifdef MUT_SEQLINE
-    wire seq_line = htrans == 2'b11;
-`else
-    // HSIZE at most 3, 2 and 1, as bit tests: written as compares, Yosys may
-    // build them as carry chains, 1.6 ns at the head of HRDATA's path.
+    // Which doubleword of the line a SEQ beat wants, and whether it is in
+    // that line, are known from the beat before: a burst goes up, or wraps in
+    // its line. HADDR itself is too late for HRDATA's choice: on the board
+    // a byte came from the beat before now and then, with nextpnr 0.8 ns
+    // content. Without it the byte still comes, far more rarely (FPG-019).
+    // Doublewords only, as the A25's line fills are; others wait.
     wire wrap_line = (hburst == 3'b010 && !hsize[2]) ||                      // WRAP4
                      (hburst == 3'b100 && !hsize[2] && !(&hsize[1:0])) ||    // WRAP8
                      (hburst == 3'b110 && !hsize[2] && !hsize[1]);           // WRAP16
-    reg  wrap_r = 1'b0;
-    always @(posedge clk) if (hready && htrans[1]) wrap_r <= wrap_line;
-    wire seq_line = htrans == 2'b11 && (haddr[4:0] != 5'd0 || wrap_r);
-`ifndef SYNTHESIS
-    always @(posedge clk) if (resetn && hready && htrans == 2'b11 && wrap_r != wrap_line) begin $display("FAIL  ahb_ram: a burst changed its kind on the way"); $finish; end
+    reg  [1:0] next_dw = 2'd0;
+    reg  next_in = 1'b0;
+    always @(posedge clk)
+        if (hready && htrans[1]) begin
+`ifdef MUT_NEXT
+            next_dw <= haddr[4:3];
+`else
+            next_dw <= haddr[4:3] + 2'd1;
 `endif
+`ifdef MUT_SEQLINE
+            next_in <= hsize == 3'd3;
+`else
+            next_in <= hsize == 3'd3 && (haddr[4:3] != 2'd3 || wrap_line);
+`endif
+        end
+    assign sd_ldw = next_dw;
+    wire seq_line = htrans == 2'b11 && next_in;
+`ifndef SYNTHESIS
+    always @(posedge clk) if (resetn && hready && seq_line && (haddr[4:3] != next_dw || hsize != 3'd3)) begin $display("FAIL  ahb_ram: a burst left its way"); $finish; end
 `endif
     // a DDR3 read answered from the line buffer as it is accepted
     wire sd_zw = sd_rd && seq_line && sd_lhit;
@@ -127,6 +141,7 @@ module ahb_ram #(
             sd_post <= 1'b0;
             if (hready) begin
                 hresp <= 1'b0;
+                hrdata <= sd_ldata;             // the line buffer's, looked at only after a zero-wait answer
                 if (htrans[1]) begin
                     sd_addr <= haddr[SDRAM_SPAN_BITS-1:3];
                     sd_lanes <= lane_mask(haddr[2:0], hsize);
@@ -148,9 +163,7 @@ module ahb_ram #(
                             hready <= 1'b0;
                             stage <= sd_win ? 5'b10000 : 5'b00001;
                         end
-                    end else if (sd_zw) begin
-                        hrdata <= sd_ldata;         // from the line buffer
-                    end else begin
+                    end else if (!sd_zw) begin
                         hready <= 1'b0;
                         if (!sd_win)
                             stage <= 5'b00001;

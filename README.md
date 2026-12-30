@@ -1,8 +1,10 @@
 # EspressoN64
 
 A Nintendo 64 for the Sipeed Tang Console 138K, built with open tools. It boots
-Super Mario 64 with its picture on HDMI, too slowly to play: the console's clock is at
-39% of a real one's, the CPU's at 26%. There is no sound yet, and the controller is the
+Super Mario 64 with its picture on HDMI. The image of `fpga/n64/` is too slow to play. That of
+`study/ae350/`, where the board's AE350 processor does the RSP's work, runs the title and the
+demos at full speed, 29 new pictures a second, but stops after some minutes at the most: the
+AE350 now and then reads a wrong byte. There is no sound yet, and the controller is the
 PC's keyboard, which has not been tried on the board.
 GPL-3.0-or-later, but for the parts `THIRD_PARTY.md` names; an FPGA image holds
 GPL-3.0-only code.
@@ -84,8 +86,12 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   `pack.py` puts a program for the AE350 behind a cartridge, where its boot ROM finds it. `test.sh OUT.z64`
   makes the test of all its ways into the console, which passes on the board; `test.py` reads what it says. `trim.py` leaves the diagnostics out of the DDR3's logic, and `trim_test.sh` compares
   the training with and without them. `speed.sh OUT.z64 JOBS.pak` makes a cartridge that
-  times `geo.c` on recorded jobs inside the console, and `speed.py` reads what it says. The AE350 does
-  not do the RSP's work in a game yet.
+  times `geo.c` on recorded jobs inside the console, and `speed.py` reads what it says.
+  `rsp.sh GAME.z64 OUT.z64` puts the RSP's program for games (`rsp.c`) behind a game: its graphics are
+  `geo.c`'s, its sound mupen64plus-rsp-hle's as `study/rsp/port.py` changes it for this memory, which
+  `study/rsp/port_test.sh JOBS.pak` checks. If it stops, it shows why in hexadecimal on the game's
+  picture; `DEFS=-DCHECK=1` counts wrong reads too. `burst_test.sh` tries the AE350's bridge with the
+  bursts its caches make, by TinyVCMI's testbench.
 - `fpga/sta.py` judges a routed design, `fpga/path.py` shows its slowest paths cell by cell.
 - `study/ddr3/latency.sh` measures how long a read waits in the DDR3 controller.
 - `study/console/build.sh SEED...` builds the console without its RSP and with the CPU on

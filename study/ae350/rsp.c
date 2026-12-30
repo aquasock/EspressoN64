@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The RSP's work on the AE350. When the N64 starts its RSP this reads the task from DMEM and does it itself: graphics with
+// study/rsp/geo.c, sound and the rest with mupen64plus-rsp-hle as study/rsp/port.py changes it. The task's end is what a game's own
+// program does, signal 2 and BREAK. rsp.S starts it, rsp.sh builds it, ae350_rsp.v says where everything is.
+//
+// The RDP's list goes where the game's program would put it, into the task's own buffer, and to the RDP a piece at a time while
+// the rest is made. The N64's CPU works on meanwhile. So no cache line that holds anything of its own may ever be written back:
+// the list's buffer is used from its first whole line to its last, and ram_save writes a part of a line past the cache.
+// A task that is asked to yield does not. It ends as done, which the N64's system takes for an end.
+#include <stdint.h>
+#include <string.h>
+#include "a25.h"
+#include "geo.h"
+#include "hle_external.h"
+#include "hle_internal.h"
+#include "hle.h"
+#include "memory.h"
+typedef volatile uint32_t v32;
+#define W(a) (*(v32*)(0xe8000000u + (a)))
+#define CSRR(n) ({ uint32_t v_; __asm__ volatile("csrr %0, " n : "=r"(v_)); v_; })
+#define FENCE __asm__ volatile("fence" ::: "memory")
+#define RAM ((uint8_t*)0x40000000)
+#ifndef BY_LINE
+#define BY_LINE 0                                       // 1: the cache's commands for one line, where probe() finds them right
+#endif
+#ifndef PAST_CACHE
+#define PAST_CACHE 0
+#endif
+#ifndef CHECK
+#define CHECK 0                                         // each list made twice and compared with what the memory has, and more; it stops at the first fault
+#endif
+#ifndef TRY
+#define TRY 0                                           // N: the stall's screen after the Nth graphics task, to try it
+#endif
+enum { INVAL, WB, WBINVAL };
+volatile uint32_t trapped, trap_pc, trap_why, trap_ra, trap_val; static int sim, by_line; static uint32_t line[24] __attribute__((aligned(32)));
+static struct hle_t H; static uint32_t dmem[1024], imem[1024]; static unsigned reg, status;
+struct seen { uint32_t tasks[8], cycles[8], words, wraps, unknown, trouble; } seen;
+
+// for the simulator only
+static void put(char c) { if (sim) __asm__ volatile("csrw 0x8c0, %0" :: "r"(c)); }
+static void say(const char* s) { while (*s) put(*s++); }
+static void num(uint32_t v) { char b[10]; int n = 0; do b[n++] = '0' + v % 10; while (v /= 10); while (n) put(b[--n]); put(' '); }
+static void hex(uint32_t v) { for (int i = 28; i >= 0; i -= 4) put("0123456789abcdef"[v >> i & 15]); put(' '); }
+
+static inline void cctl(const void* a, int what) { __asm__ volatile("csrw 0x7cb, %0\n csrw 0x7cc, %1" :: "r"(a), "r"(what) : "memory"); }
+static void flush(void) { FENCE; __asm__ volatile("csrw 0x7cc, %0" :: "r"(6) : "memory"); FENCE; }
+static inline void one(const void* a, int what) { if (by_line) cctl(a, what); else flush(); }
+// what was written is in the memory when this is over: a read waits behind it, past the bridge's own lines and the cache
+static void settle(void) { FENCE; W(0x8000) = 0; one(&line[16], WBINVAL); FENCE; (void)*(v32*)&line[16]; FENCE; }
+
+// past the cache. No other access to memory between the two CSRs: what the cache holds is not seen there
+#define PAST(op, a, v) __asm__ volatile("fence\n csrc 0x7ca, %2\n " op " %1, 0(%0)\n fence\n csrs 0x7ca, %2" :: "r"(a), "r"(v), "r"(2) : "memory")
+static inline void past4(void* a, uint32_t p, uint32_t q, uint32_t r, uint32_t s) {
+    __asm__ volatile("fence\n csrc 0x7ca, %5\n sw %1, 0(%0)\n sw %2, 4(%0)\n sw %3, 8(%0)\n sw %4, 12(%0)\n fence\n csrs 0x7ca, %5" :: "r"(a), "r"(p), "r"(q), "r"(r), "r"(s), "r"(2) : "memory");
+}
+void ram_save(uint32_t a, const void* from, unsigned n) {
+    const uint8_t* s = from; uint8_t* d = RAM + a;
+    if (a >= 0x800000 || n > 0x800000 - a) { seen.trouble++; return; }
+    while (n) {
+        unsigned k = 32 - ((uintptr_t)d & 31); if (k > n) k = n; n -= k;
+        if (k == 32 || !PAST_CACHE) { memcpy(d, s, k); d += k; s += k; continue; }
+        if (k == 32) { memcpy(d, s, 32); d += 32; s += 32; continue; }
+        one(d, WBINVAL);
+        while (k) {
+            unsigned m = k >= 16 && !((uintptr_t)d & 3) ? 16 : k >= 4 && !((uintptr_t)d & 3) ? 4 : k >= 2 && !((uintptr_t)d & 1) ? 2 : 1;
+            uint32_t v[4]; memcpy(v, s, m);
+            if (m == 16) past4(d, v[0], v[1], v[2], v[3]); else if (m == 4) PAST("sw", d, v[0]); else if (m == 2) PAST("sh", d, v[0]); else PAST("sb", d, v[0]);
+            d += m; s += m; k -= m;
+        }
+    }
+}
+static inline uint32_t peek(const volatile void* p) {  // what the memory has, whatever the cache holds
+    uint32_t v; __asm__ volatile("fence\n csrc 0x7ca, %2\n lw %0, 0(%1)\n fence\n csrs 0x7ca, %2" : "=&r"(v) : "r"(p), "r"(2) : "memory"); return v;
+}
+// whether the core knows the commands for one line, what is written past the cache is seen after them, and another line that
+// waits in the cache comes through it all. A bit for each that fails
+static uint32_t probe(void) {
+    v32 *p = line, *q = line + 8; uint32_t bad = 0; *p = 1; *q = 1; flush(); *q = 7;
+    *p = 2; cctl((void*)p, WBINVAL); bad |= peek(p) != 2;
+    PAST("sw", p, 3); bad |= (*p != 3) << 1; cctl((void*)p, INVAL); PAST("sw", p, 4); bad |= (*p != 4) << 2;
+    *p = 5; bad |= (peek(p) == 5) << 3;                 // it writes back late, or this proves nothing
+    cctl((void*)p, WB); bad |= (peek(p) != 5) << 4; bad |= (*p != 5) << 5;
+    bad |= (peek(q) != 1) << 6; bad |= (*q != 7) << 7; flush(); bad |= (peek(q) != 7) << 8;
+    return bad | trapped << 31;
+}
+
+// the list
+#define PIECE (BY_LINE ? 512 : 2048)                                       // words
+#define ROOM 1536                                       // the most that one command of the game makes, and more
+static uint32_t *lo, *hi, *sent; static int going;
+// The program watches itself. At the first fault it stops for good, with all there is to know in hexadecimal on the game's own
+// pictures. why: 1 the RDP does not read on, 2 the game starts nothing, 3 TRY, 4 a task takes too long (trap_pc: where it was),
+// 5 a trap, 6 the RDP is not where the list ends, 7 DMEM read twice differs, 8 a list is not the same made twice, 9 the program changed
+// 10 the time for counting is over. What idle() and the lists made twice have counted, in st:
+//  0 MB read from the DDR3, 1 words wrong, of these 2 right when read again from the cache, 3 right when fetched again, 4 wrong still
+//  5 thousands of rounds of a sum in registers, 6 wrong; 7 thousands of loads from the first cache, 8 wrong; 9 lists wrong
+// 10 the first five words wrong: {address, read, right, 1 to 3 as above}; 30 the first list wrong: {job, words, first word, there, made again, a third time}
+static uint32_t st[36];
+extern uint32_t _start[], __data_start[], __bss_start[];
+static uint32_t probed, turns, sum0, bad[8];
+static uint32_t sum(void) { uint32_t s = 0; for (uint32_t* p = _start; p < __data_start; p++) s = (s << 1 | s >> 31) + *p; return s; }
+#define TIME(i) (((v32*)0xe6000000)[i])
+static void alarm(uint32_t ms) { TIME(3) = ~0u; uint32_t h = TIME(1), l = TIME(0), t = l + ms * 75000; if (TIME(1) != h) { h = TIME(1); t = ms * 75000; l = 0; } TIME(2) = t; TIME(3) = ms ? h + (t < l) : ~0u; }
+static uint16_t glyph(uint32_t d) {                     // 3 by 5 points
+    switch (d) { case 0: return 0x7b6f; case 1: return 0x2c97; case 2: return 0x73e7; case 3: return 0x73cf; case 4: return 0x5bc9; case 5: return 0x79cf; case 6: return 0x79ef; case 7: return 0x7249;
+        case 8: return 0x7bef; case 9: return 0x7bcf; case 10: return 0x7bed; case 11: return 0x6bae; case 12: return 0x7927; case 13: return 0x6b6e; case 14: return 0x79e7; } return 0x79e4;
+}
+static void paint(const uint32_t* w) {
+    for (int b = 0; b < 4; b++) if (geo_image[b] && geo_image[b] < 0x7d0000) {
+        volatile uint16_t* m = (uint16_t*)(RAM + geo_image[b]); for (int i = 0; i < 320 * 236; i++) m[i] = 0x1500;      // 0015: blue
+        for (int i = 0; i < 56; i++) for (int k = 0; k < 8; k++) { uint32_t g = glyph(w[i] >> (28 - 4 * k) & 15);
+            for (int y = 0; y < 10; y++) for (int x = 0; x < 6; x++) if (g >> (14 - y / 2 * 3 - x / 2) & 1) m[(12 + i / 4 * 15 + y) * 320 + 16 + i % 4 * 72 + k * 8 + x] = 0xffff; }
+    }
+    flush(); settle();
+}
+static void stall(uint32_t why) {
+    static uint32_t w[60]; __asm__ volatile("csrci mstatus, 8"); if (!sim) alarm(0);
+    for (int i = 0; i < 60; i++) w[i] = 0xeeeeeeee;
+    w[0] = why; w[1] = probed; w[2] = trap_pc; w[3] = trap_why; w[4] = trap_ra; w[5] = trap_val; w[6] = sum0; w[7] = sum(); w[8] = seen.tasks[1]; w[9] = seen.tasks[2]; w[10] = turns; w[11] = seen.words;
+    w[12] = (uint32_t)lo; w[13] = (uint32_t)hi; w[14] = (uint32_t)sent; w[15] = seen.wraps; w[16] = seen.unknown; w[17] = seen.trouble; w[18] = seen.cycles[1] / 750; w[19] = seen.cycles[2] / 750;
+    for (int i = 0; i < 36; i++) w[20 + i] = st[i];
+    if (why == 6 || why == 7) for (int i = 0; i < 8; i++) w[48 + i] = bad[i];
+    paint(w);                                           // first without the console's registers: the way there may be what is stuck
+    w[14] = W(0x3004); w[15] = W(0x3008); w[16] = W(0x300c); w[17] = W(0x2010);
+    if (sim) { say("stall "); for (int i = 0; i < 56; i++) hex(w[i]); say("\n"); }
+    for (;;) { paint(w); for (uint32_t t = CSRR("mcycle"); CSRR("mcycle") - t < 750000000; ) ; }
+}
+void caught(void) { stall(trap_why >> 31 ? 4 : 5); }    // from rsp.S
+static void rdp_reads(void) {                           // until it has read all it was given
+    uint32_t t = CSRR("mcycle"); while (W(0x300c) & 0x700) if (CSRR("mcycle") - t > 375000000) stall(1);
+    if (CHECK && going && (W(0x3008) != W(0x3004) || W(0x3004) != ((uint32_t)sent & 0xffffff))) stall(6);
+}
+static void give(uint32_t* o) {
+    if (o == sent) return;
+    if (by_line) for (uint8_t* p = (uint8_t*)((uintptr_t)sent & ~31u); p < (uint8_t*)o; p += 32) cctl(p, WB); else flush();
+    settle();
+    if (!going) W(0x3000) = (uint32_t)((uint8_t*)sent - RAM);
+    W(0x3004) = (uint32_t)((uint8_t*)o - RAM); going = 1; seen.words += o - sent; sent = o;
+}
+// where the next piece ends: never where a command could reach past the game's buffer
+static uint32_t* mark(uint32_t* o) { return hi - o > PIECE + ROOM ? o + PIECE : hi - ROOM; }
+static uint32_t* send(uint32_t* o) {
+    give(o);
+    if (hi - o <= ROOM) { rdp_reads(); o = sent = lo; going = 0; seen.wraps++; }
+    geo_mark = mark(o); return o;
+}
+// which of the graphics programs: its data has its name in it
+static int kind_of(uint32_t data) {
+    char t[0x800]; for (int i = 0; i < 0x800; i++) t[i] = RAM[(data + i) & 0x7fffff];
+    for (int i = 0; i < 0x7c0; i++) {
+        if (!memcmp(t + i, "RSP SW Version", 14)) return 0;
+        if (!memcmp(t + i, "RSP Gfx ucode ", 14)) { for (int k = i + 14; k < i + 60; k++) if (!memcmp(t + k, " 2.", 3)) return 2; return 1; }
+    }
+    return -1;
+}
+void HleProcessDlistList(void* u) {
+    static uint32_t data = 1; static int kind; uint32_t at = dmem[TASK_OUTPUT_BUFF / 4] & 0x7fffff, end = dmem[TASK_OUTPUT_BUFF_SIZE / 4], d = dmem[TASK_UCODE_DATA / 4] & 0x7fffff;
+    if (d != data) { kind = kind_of(d); data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
+    end &= 0xffffff; if (end <= at) end += at;           // where it ends, or how long it is
+    lo = (uint32_t*)(RAM + ((at + 31) & ~31u)); hi = (uint32_t*)(RAM + (end & ~31u));
+    if (kind < 0 || !at || end > 0x800000 || hi - lo < 2 * ROOM) { seen.unknown++; say("no graphics for this\n"); return; }
+    geo_kind = kind; rdp_reads(); W(0x300c) = 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send;
+    uint32_t wraps = seen.wraps, *first = lo, n = 0; give(lo + (n = geo_list(RAM, dmem[TASK_DATA_PTR / 4], lo, 1 << 24)));
+    if (!CHECK) return;
+    n = sent - lo; rdp_reads(); if (seen.wraps != wraps) return;       // what it began with is written over
+    static uint32_t *again = (uint32_t*)0x5d000000, *old = (uint32_t*)0x5d400000; static int last; flush(); W(0x8000) = 0; FENCE;
+    geo_mark = (uint32_t*)~(uintptr_t)3; uint32_t m = geo_list(RAM, dmem[TASK_DATA_PTR / 4], again, 1 << 20), k = 0; flush(); W(0x8000) = 0; FENCE;
+    for (uint32_t i = 0; i < n; i++) k += first[i] != again[i];
+    if ((k || m != n) && !st[9]++) {
+        uint32_t i = 0; while (i < n && first[i] == again[i]) i++;
+        st[30] = seen.tasks[1]; st[31] = m == n ? k : ~k; st[32] = i; st[33] = first[i]; st[34] = again[i];
+        geo_list(RAM, dmem[TASK_DATA_PTR / 4], again, 1 << 20); st[35] = again[i];
+    }
+    uint32_t* t = old; old = again; again = t; last = n;
+}
+int HleForwardTask(void* u) { seen.unknown++; say("unknown task "); for (int i = 0; i < 16; i++) hex(dmem[TASK_TYPE / 4 + i]); say("\n"); return 1; }
+void HleWarnMessage(void* u, const char* m, ...) { seen.trouble++; say("HLE: "); say(m); say("\n"); }
+void HleErrorMessage(void* u, const char* m, ...) { HleWarnMessage(u, m); }
+void HleVerboseMessage(void* u, const char* m, ...) {} void HleInfoMessage(void* u, const char* m, ...) {} void HleCheckInterrupts(void* u) {}
+void HleProcessAlistList(void* u) {} void HleProcessRdpList(void* u) {} void HleShowCFB(void* u) {}
+
+// while there is nothing to do: does what this core reads and reckons come out right? A few microseconds at a time
+#ifndef PLANT
+#define PLANT 0                                         // 1: a fault of each kind, to see them counted
+#endif
+#define BLOCK ((v32*)0x5e000000)
+enum { WORDS = 1 << 16 };                               // 256 KiB: none of it is in the first cache when its turn comes again
+static uint32_t near_[1024] __attribute__((aligned(32)));
+static inline uint32_t pattern(uint32_t i) { i *= 0x9e3779b1u; return i ^ i >> 15; }
+static uint32_t reckon(void) {                          // in registers alone
+    uint32_t a = 1, b = 0x12345678; float f = 1.5f, g = 0.75f;
+    __asm__ volatile("" : "+r"(a), "+r"(b), "+f"(f), "+f"(g));
+    for (int i = 0; i < 500; i++) { a = a * 0x41c64e6du + b; b ^= a >> 7; b += (uint32_t)(int32_t)(f * 1000.f); f = f * g + 1.25f; if (f > 100.f) f -= 99.f; g = g * 0.5f + (float)(int32_t)(a & 1023) * (1.f / 1024); }
+    uint32_t u; memcpy(&u, &f, 4); return a ^ b ^ u;
+}
+static void idle(int start) {
+    static uint32_t at, kb, right, rounds, loads, turn;
+    if (start) { for (uint32_t i = 0; i < WORDS; i++) BLOCK[i] = pattern(i); for (int i = 0; i < 1024; i++) near_[i] = pattern(i); flush(); right = reckon(); if (PLANT) { BLOCK[77] ^= 1; right ^= PLANT; } return; }
+    if (turn++ & 1) {
+        for (uint32_t e = at + 256; at < e; at++) {
+            uint32_t v = BLOCK[at], p = pattern(at); if (v == p) continue;
+            uint32_t kind = 1, c = BLOCK[at]; if (c != p) { flush(); W(0x8000) = 0; FENCE; kind = BLOCK[at] == p ? 2 : 3; }
+            if (st[1] < 5) { uint32_t* q = &st[10 + 4 * st[1]]; q[0] = (uint32_t)&BLOCK[at]; q[1] = v; q[2] = p; q[3] = kind; }
+            st[1]++; st[1 + kind]++;
+        }
+        at &= WORDS - 1; st[0] = ++kb >> 10; return;
+    }
+    if (reckon() != right) { st[6]++; if (PLANT) right ^= PLANT; } st[5] = (rounds += 500) / 1000;
+    volatile uint32_t* n = near_; uint32_t was = 0;     // the first time through may fetch it
+    for (int i = 0; i < 1024; i++) was += n[i] != pattern(i);
+    if (was) { for (int i = 0; i < 1024; i++) near_[i] = pattern(i); return; }
+    for (int k = 0; k < 3; k++) for (int i = 0; i < 1024; i++) st[8] += n[i] != pattern(i);
+    st[7] = (loads += 3072) / 1000;
+}
+int rsp(void) {
+    sim = CSRR("mimpid") == 0x53494d; __asm__ volatile("csrs 0x7ca, %0\n fence.i\n csrs mstatus, %1" :: "r"(3), "r"(0x6000));
+    probed = PAST_CACHE || BY_LINE ? probe() : 0; by_line = BY_LINE && !probed; trapped = 0; say(by_line ? "the RSP's program, cache by the line\n" : "the RSP's program, cache as a whole\n");
+    unsigned* r = &reg; hle_init(&H, RAM, (uint8_t*)dmem, (uint8_t*)imem, r, r, r, r, r, &status, r, r, r, r, r, r, r, r, r, r, r, r, 0);
+    H.hle_gfx = 1; sum0 = sum(); if (CHECK) idle(1); if (!sim) { alarm(0); __asm__ volatile("csrs mie, %0\n csrsi mstatus, 8" :: "r"(128)); }
+    for (;;) {
+        static uint32_t since; if (!sim && seen.tasks[1] == 1) since = TIME(0);
+        if (!CHECK) while (!(W(0x4000) >> 31)) ;
+        if (CHECK && (sim ? seen.tasks[1] == 3 : seen.tasks[1] > 1 && TIME(0) - since > 15u * 68181818)) stall(10);
+        for (uint32_t t0 = CSRR("mcycle"); idle(0), !(W(0x4000) >> 31); ) if (seen.tasks[1] && CSRR("mcycle") - t0 > 750000000) stall(2);
+        turns++;                                        // bit 31, whether the RSP runs, is from its own clock: not true for a moment after BREAK as at E800_8000
+        uint32_t t = CSRR("mcycle"); flush(); W(0x8000) = 0; FENCE;            // what the N64 has written since is not in here
+        if (!sim) alarm(300);
+        for (int i = 0x3f0; i < 0x400; i++) dmem[i] = W(4 * i);
+        if (CHECK) for (int i = 0x3f0; i < 0x400; i++) if (W(4 * i) != dmem[i]) { bad[0] = i; bad[1] = W(4 * i); stall(7); }
+        int task = dmem[TASK_UCODE_BOOT_SIZE / 4] <= 0x1000, k = task ? dmem[TASK_TYPE / 4] & 7 : 0;
+        if (!task) for (int i = 0; i < 1024; i++) { imem[i] = W(0x1000 + 4 * i); if (i < 0x3f0) dmem[i] = W(4 * i); }
+        status = 0; hle_execute(&H);
+        flush(); settle(); t = CSRR("mcycle") - t; seen.tasks[k]++; seen.cycles[k] += t;
+        if (CHECK && !(turns & 15) && sum() != sum0) stall(9);
+        if (!sim) alarm(0);
+        if (trapped) { say("trap "); num(trap_why); hex(trap_pc); say("\n"); trapped = 0; seen.trouble++; }
+        if (sim) { say("task "); num(k); num(t / 750); if (k == 1) num(seen.words); say("\n"); }
+        if (status & SP_STATUS_TASKDONE) W(0x2010) = 0x4000;
+        if (TRY && k == 1 && seen.tasks[1] == TRY) stall(3);
+        W(0x4000) = 1;
+    }
+}

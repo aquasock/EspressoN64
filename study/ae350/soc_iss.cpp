@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // An RV32IMF processor, with the A25's SWAP8 and SWAP16, for soc_iss.v, 11 cycles to a clock of the bus and an instruction to a cycle, with two caches of 32 KiB, four
 // ways of 32-byte lines, the data's written back late, so that a program that forgets to is found out. One transfer at a time.
-// Not the AE350's timing. mimpid is "SIM", for a program that wants to wait less here.
+// Not the AE350's timing. mimpid is "SIM", for a program that wants to wait less here or to say something: CSR 8C0 is a character for stderr.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -13,7 +13,7 @@ static ucontext_t bus, cpu; static char stack[1 << 18]; static bool begun;
 static struct { int kind; u32 a; bool w; int z; u64 d; bool err; } q;            // what the processor asks of the bus; kind 0: a clock goes by
 static float fl(u32 v) { float f; memcpy(&f, &v, 4); return f; }
 static u32 un(float f) { u32 v; memcpy(&v, &f, 4); return f != f ? 0x7fc00000 : v; }
-static u64 cycles; static u32 f[32], x[32], pc, mc, mtvec, mepc, mcause, mtval, mstatus, mie, mscratch;
+static u64 cycles; static u32 f[32], x[32], pc, mc, mtvec, mepc, mcause, mtval, mstatus, mie, mscratch, cca;
 static u64 ask(int kind, u32 a, bool w, int z, u64 d) { q = {kind, a, w, z, d, false}; swapcontext(&cpu, &bus); return q.d; }
 struct Line { u32 tag; bool v, dirty; uint8_t b[32]; }; static Line ic[256][4], dc[256][4]; static int rot;
 static void die(const char* s, u32 a) { printf("ae350: %s %08x at %08x\n", s, a, pc); fflush(stdout); exit(1); }
@@ -43,11 +43,12 @@ static void store(u32 a, int z, u32 v) {
 static u32 csr(int n, bool w, u32 v) {
     u32 o = 0, *r = nullptr;
     switch (n) { case 0x300: r = &mstatus; break; case 0x304: r = &mie; break; case 0x305: r = &mtvec; break; case 0x340: r = &mscratch; break; case 0x341: r = &mepc; break; case 0x342: r = &mcause; break;
-        case 0x343: r = &mtval; break; case 0x7ca: r = &mc; break; case 0x7cc: break; case 0xb00: case 0xc00: return cycles; case 0xb80: case 0xc80: return cycles >> 32;
+        case 0x343: r = &mtval; break; case 0x7ca: r = &mc; break; case 0x7cb: r = &cca; break; case 0x7cc: break; case 0x8c0: if (w) fputc(v, stderr); break; case 0xb00: case 0xc00: return cycles; case 0xb80: case 0xc80: return cycles >> 32;
         case 0xf12: return 0x8000000a; case 0xf13: return 0x53494d; default: die("no such register", n); }
     if (r) o = *r;
     if (w && r) *r = v;
-    if (w && n == 0x7cc) { if (v != 6) die("cache command", v); for (int s = 0; s < 256; s++) for (auto& l : dc[s]) { out(l, s); l.v = false; } cycles += 1000; }
+    if (w && n == 0x7cc) { if (v < 3) { for (auto& l : dc[cca >> 5 & 255]) if (l.v && l.tag == cca >> 13) { if (v) out(l, cca >> 5 & 255); if (v != 1) l.v = false; } return o; }
+        if (v != 6) die("cache command", v); for (int s = 0; s < 256; s++) for (auto& l : dc[s]) { out(l, s); l.v = false; } cycles += 1000; }
     return o;
 }
 static void run() {
