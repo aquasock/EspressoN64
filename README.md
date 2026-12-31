@@ -4,8 +4,8 @@ A Nintendo 64 for the Sipeed Tang Console 138K, built with open tools. It boots
 Super Mario 64 with its picture on HDMI. The image of `fpga/n64/` is too slow to play. That of
 `study/ae350/`, where the board's AE350 processor does the RSP's work, runs the title and the
 demos at full speed, 29 new pictures a second. It used to stop within 40 s on a wrong byte from the
-DDR3; since the DDR3's training sets the read delay lower it ran three times for 50 s without one,
-and has not been run for longer. Six of [PeterLemon's test programs](https://github.com/PeterLemon/N64)
+DDR3; since the DDR3's training sets the read delay lower it has not, in a run of six minutes too.
+It plays a recorded speedrun of the Japanese version from power-on to the ending. Six of [PeterLemon's test programs](https://github.com/PeterLemon/N64)
 run on it as they are. Its sound comes over HDMI with the picture. The controller is the PC's
 keyboard, which has not been tried on the board.
 GPL-3.0-or-later, but for the parts `THIRD_PARTY.md` names; an FPGA image holds
@@ -25,6 +25,11 @@ It starts from [MiSTer's N64 core](https://github.com/MiSTer-devel/N64_MiSTer)
   (whose `tools/core_file.py` makes the `.core`) and keeps what the cartridge prints.
 - `tools/play.py FILE.core CART.z64` loads both and plays with the PC's keyboard: arrows
   for the stick, X and C for A and B, Z, Enter for start, Q to end.
+- `tools/tas_rom.py GAME.z64 RUN.m64 OUT.z64` puts a recording of Mupen64's behind Super Mario 64
+  (Japan), which then plays it by itself, frame for frame: a long test of the CPU. `study/ae350/rsp.sh`
+  makes the result ready for the board. Neither game nor recording is here. The one it was tried with is
+  ["1 Key"](https://tasvideos.org/7161S) by Tyler Kehne, MKDasher, sonicpacker, Snark, SilentSlayers,
+  Gaehne D, Eru, ToT, Plush, sm64expert, dar gos, Superdavo0001, IsaacA and Dabs, from TASVideos.
 - `rtl/hdmi/` sends the picture with sound over HDMI; `hdmi_sound.sv` there ties
   [hdl-util's transmitter](https://github.com/hdl-util/hdmi) to the console's picture.
 - `rtl/gowin/` joins MiSTer's console to the board, `rtl/ddr3/` is the DDR3 controller,
