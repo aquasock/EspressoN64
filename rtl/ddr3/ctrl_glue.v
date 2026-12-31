@@ -102,7 +102,8 @@ module ctrl_glue #(
     output wire [255:0] x_rdata,
     output reg          x_rst = 1'b1,
     output reg          cpu_run = 1'b0, // sys_clk
-    output wire [223:0] test_state      // EspressoN64, for rtl/gowin/ddr3_say.v; only to look at
+    output wire [223:0] test_state,     // EspressoN64, for rtl/gowin/ddr3_say.v; only to look at
+    output wire [5:0]   tap             // the controller's command, {bank, RAS#, CAS#, WE#}, 7 for none: study/ddr3/storm.v
 );
     // ---- the write alignment: dfi_phy's is built in -------------------
     localparam [2:0] WD3 = WD, WB3 = WB;
@@ -185,6 +186,7 @@ module ctrl_glue #(
     assign x_rvalid  = rdata_valid && sel_x;
     assign x_rdata   = rdata_data;
     wire [31:0]  n_act, n_ref;
+    assign tap = {dfi_bank[2:0], dfi_cs_n[0] ? 3'd7 : {dfi_ras_n[0], dfi_cas_n[0], dfi_we_n[0]}};
     // The hand-over waits for the test's reads.  Switching sel_x while
     // ddr3_ctl still held reads of the test's returned their words as the
     // x_ port's, and ddr3_arb, which routes each word by a tag pushed when

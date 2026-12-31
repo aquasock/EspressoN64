@@ -101,6 +101,10 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   bursts its caches make, by TinyVCMI's testbench.
 - `fpga/sta.py` judges a routed design, `fpga/path.py` shows its slowest paths cell by cell.
 - `study/ddr3/latency.sh` measures how long a read waits in the DDR3 controller.
+- `study/ddr3/storm.v` stands in the console's place and mixes reads and writes as several users would, checks every read
+  and shows the DDR3's commands round each wrong one. `STORM=1 LOCK=regs DDR3_X=80 fpga/n64/ddr3_only.sh OUT 25 4 SEED...`
+  builds it, `storm.py run` runs it on the board, where each lane's read delay can be changed meanwhile, and
+  `storm_test.sh` simulates it with a planted fault.
 - `study/console/build.sh SEED...` builds the console without its RSP and with the CPU on
   a clock of its own, from MiSTer's CPU and RDP cut into shorter steps. It is for timing
   only. The CPU there passed the parts of nemu64-test that the original does.

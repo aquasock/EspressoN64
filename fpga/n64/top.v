@@ -6,7 +6,8 @@
 // 39% of the console's speed, and 26% of its CPU's; it is also a picture's pixel
 // clock (n64_hdmi.v).
 `default_nettype none
-// NO_N64 leaves the console out: the DDR3 alone, saying how its training went.
+// NO_N64 leaves the console out: the DDR3 alone, saying how its training went. STORM besides puts
+// study/ddr3/storm.v in its place.
 `ifndef MDIV
 `define MDIV 25
 `define ODIV 4
@@ -100,7 +101,9 @@ module top (
     wire [24:0] x_addr;
     wire [255:0] x_wdata, x_rdata;
     wire [31:0] x_wmask;
+`ifndef STORM
     assign core_rx = 1'b1;                      // nobody commands the DDR3's core
+`endif
     wire say_tx;
     wire [7:0] glue_cmd;
     wire glue_tog;
@@ -109,7 +112,12 @@ module top (
     wire [479:0] auto_state;
     wire [223:0] test_state;
     ddr3_say say (.clk(sys_clk), .quiet(up[1]), .what({auto_state, test_state[223:8], muls_bad}), .tx(say_tx));
+`ifdef STORM
+    assign uart_tx = cpu_run ? n64_tx : say_tx;
+    wire [5:0] tap;
+`else
     assign uart_tx = up[1] ? n64_tx : say_tx;
+`endif
     // kept, so the open flow's SDC can name the memory-side clock whatever
     // Yosys does with the submodules' aliases of it
     (* keep *) wire pclk;
@@ -1163,9 +1171,14 @@ module top (
         .ext_status(ext_status),
         .x_valid(x_valid), .x_we(x_we), .x_addr(x_addr), .x_wdata(x_wdata), .x_wmask(x_wmask),
         .x_ready(x_ready), .x_rvalid(x_rvalid), .x_rdata(x_rdata), .x_rst(x_rst),
-        .cpu_run(cpu_run), .test_state(test_state));
+        .cpu_run(cpu_run), .test_state(test_state)
+`ifdef STORM
+        , .tap(tap)
+`endif
+        );
 `ifdef NO_N64
     always @(posedge sys_clk) up <= 2'b00;
+    assign {tmds_clk_p, tmds_clk_n, tmds_d_p, tmds_d_n} = 8'd0;
     wire [15:0] muls_n;
     mul_probe probe (.clk(sys_clk), .bad(bad), .n(muls_n));
     // Once trained, each read offset of dfi_phy in turn for 2.7 s, its errors counted from
@@ -1181,7 +1194,12 @@ module top (
     end
     assign {glue_cmd, glue_tog} = {s_cmd, s_tog};
     assign muls_bad = {&muls_n, |bad, 4'd0, scan[28:27]};
+`ifdef STORM
+    storm storm (.pclk(pclk), .rst(x_rst), .sys_clk(sys_clk), .run(cpu_run), .rx(uart_rx), .tx(n64_tx), .link(core_rx),
+        .x_valid(x_valid), .x_ready(x_ready), .x_we(x_we), .x_addr(x_addr), .x_wdata(x_wdata), .x_wmask(x_wmask), .x_rvalid(x_rvalid), .x_rdata(x_rdata), .tap(tap));
+`else
     assign {x_valid, x_we, x_addr, x_wdata, x_wmask, n64_tx} = 0;
+`endif
 `else
     always @(posedge sys_clk) up <= {up[0], cpu_run && n64_lock};
     assign muls_bad = 8'd0;
