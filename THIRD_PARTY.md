@@ -10,6 +10,9 @@
 | `fpga/nextpnr/`, changes to [nextpnr](https://github.com/YosysHQ/nextpnr) | made here | ISC, as nextpnr |
 | `fpga/apicula/`, a change to [Apicula](https://github.com/YosysHQ/apicula) | made here | MIT, as Apicula |
 
+`docs/mario64_ending.png` shows Super Mario 64, whose characters and pictures are Nintendo's; it is not under this
+repository's licence.
+
 In `rtl/ddr3/`, `wr_core.v`, `ctrl_glue.v` and `ddr3_ctl.v` are changed; the changes name
 EspressoN64.
 

@@ -1,40 +1,91 @@
 # EspressoN64
 
-A Nintendo 64 for the Sipeed Tang Console 138K, built with open tools. It boots
-Super Mario 64 with its picture on HDMI. The image of `fpga/n64/` is too slow to play. That of
-`study/ae350/`, where the board's AE350 processor does the RSP's work, runs the title and the
-demos at full speed, 29 new pictures a second. It used to stop within 40 s on a wrong byte from the
-DDR3; since the DDR3's training sets the read delay lower it has not, in a run of six minutes too.
-It plays a recorded speedrun of the Japanese version from power-on to the ending. Six of [PeterLemon's test programs](https://github.com/PeterLemon/N64)
-run on it as they are. Its sound comes over HDMI with the picture. The controller is the PC's
-keyboard, which has not been tried on the board.
-GPL-3.0-or-later, but for the parts `THIRD_PARTY.md` names; an FPGA image holds
-GPL-3.0-only code.
+A Nintendo 64 in the FPGA of the Sipeed Tang Console 138K, built with open tools.
 
-It starts from [MiSTer's N64 core](https://github.com/MiSTer-devel/N64_MiSTer)
-(GPL-3.0), of which `rtl/` holds the units changed here.
+![Mario, Peach and two Toads in the ending of Super Mario 64](docs/mario64_ending.png)
 
-- `fpga/n64/` is the console's image. After `measure/setup.sh`, `build.sh` makes the
-  netlist and `pnr.sh NETLIST OUT SEED...` places and routes it; "The image" below has
-  the settings; `fpga/sta.py OUT/sN/sta.json` is the timing, which nextpnr's own does not
-  cover whole. `place.py` keeps the DDR3's logic where an image that works has it;
-  after a change to that logic, `LOCK=0` places it afresh and `ddr3_lock.py` keeps the
-  places of an image that passed on the board. `ddr3_only.sh` builds its DDR3 alone, which says how it trained:
-  `tools/ddr3_line.py`.
-- `tools/run_test.py --rom CART.z64 FILE.core TEXT` loads both through EspressoTang
-  (whose `tools/core_file.py` makes the `.core`) and keeps what the cartridge prints.
-- `tools/play.py FILE.core CART.z64` loads both and plays with the PC's keyboard: arrows
-  for the stick, X and C for A and B, Z, Enter for start, Q to end.
+*The ending of Super Mario 64 (Japan), captured from the Tang's HDMI output.*
+
+**It works: Super Mario 64 runs from power-on to its ending at full speed, with picture and sound over
+HDMI.** It got there by playing TASVideos' recorded ["1 Key"](https://tasvideos.org/7161S) speedrun by
+itself, glitches and all, three times out of three. The recording gives inputs for exact frames, so
+an error in the CPU that moved Mario would most likely have ended it. The longest run was eleven minutes.
+
+## What works, and what does not yet
+
+| | |
+| --- | --- |
+| Super Mario 64 | the Japanese version from power-on to the ending, on the speedrun's way, which leaves out most levels; the American one's title and demos |
+| Speed | a median of 29 new pictures a second, of the 30 the game makes; the console's clock is within 0.004% of a real one's |
+| Picture | 640x480 over HDMI, with dithering and interlaced modes |
+| Sound | 48 kHz stereo over HDMI |
+| Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
+| Other games | **none has been tried** |
+| Controller | **not tried on the board**: there is code for the PC's keyboard (`tools/play.py`), none for a gamepad |
+| Saves, a menu, loading without a PC | not there yet |
+
+## How it is made
+
+It starts from [MiSTer's N64 core](https://github.com/MiSTer-devel/N64_MiSTer), whose video, sound
+and RDP it keeps, changed for this FPGA. What differs:
+
+- **CPU:** a new one in the FPGA, with floating point and a 256 KiB second cache, at 68.2 MHz (`study/cpu/`).
+- **RSP:** its work is done by the AE350, the RISC-V processor inside the Tang's chip, at 750 MHz.
+  `study/ae350/rsp.c` does the geometry; the sound is
+  [mupen64plus-rsp-hle](https://github.com/mupen64plus/mupen64plus-rsp-hle)'s. A game whose own RSP
+  program neither knows will not work.
+- **RDP:** MiSTer's, reading far ahead because the DDR3 answers late (`study/rdp/`).
+- **Memory:** the N64's memory, the cartridge and the picture are in the board's DDR3 at 312.5 MHz, behind
+  TinyVCMI's controller; the RDRAM's ninth bits are in one of the board's SDRAM chips.
+
+It fills 78% of the FPGA's slots. The working console is in `study/ae350/`: it began as a study and has not
+been moved. `fpga/n64/` holds an older image, all MiSTer's, that is too slow to play.
+
+## Building and running it
+
+You need these beside this repository: [Tang-Build](https://github.com/aquasock/Tang-Build) (the toolchain),
+[TinyVCMI](https://github.com/aquasock/TinyVCMI) and [EspressoTang](https://github.com/aquasock/EspressoTang),
+which must be on the board and in the PC's network, since it loads the core.
+EspressoTang's repository is not public yet, so for now others can build an image but not load it this way. Beyond them: MIPS binutils
+(Ubuntu's `binutils-mips64-linux-gnuabi64`), mupen64plus-rsp-hle, a nextpnr with
+`fpga/nextpnr/`'s patches and an [Apicula](https://github.com/aquasock/apicula/tree/epic/gw5ast138c) with
+`fpga/apicula/`'s, both described under "The toolchain's changes". You bring your own game, as a `.z64`.
+
+    # once: MiSTer's core, at the commit used here
+    bash measure/setup.sh
+
+    # the FPGA's image: the netlist takes two minutes, eight seeds at once about an hour and a half
+    export NEXTPNR_HIMBAECHEL=.../nextpnr-himbaechel APICULA_FORK=.../apicula
+    ONLY=netlist bash study/ae350/build.sh
+    ONLY=pnr bash study/ae350/build.sh 1 2 3 4 5 6 7 8
+
+Use a seed whose lines at the end show no negative slack. Of the last eight only one did. Each image's DDR3
+settings are also compared with those of an image by Gowin's own tool, `build/ddr3_ctrl/vendor/impl/pnr/probe.fs` in
+TinyVCMI, which is not in its repository; without it a seed says "FAIL DDR3 settings", though its `n64.fs` is written.
+
+    # the core as EspressoTang loads it
+    ../EspressoTang/tools/core_file.py build/study_ae350/pnr/s7/n64.fs n64.core
+
+    # the game with the AE350's program behind it
+    HLE=.../mupen64plus-rsp-hle/src bash study/ae350/rsp.sh GAME.z64 GAME_ae350.z64
+
+    # load both over USB and run for 60 seconds; BOARD_ADDRESS is the Tang's address in the network
+    BOARD_ADDRESS=... tools/run_test.py --seconds 60 --rom GAME_ae350.z64 n64.core said.txt
+
+The FPGA's flash is not touched, and EspressoTang comes back by itself at the end.
+
+## Tools and tests
+
 - `tools/tas_rom.py GAME.z64 RUN.m64 OUT.z64` puts a recording of Mupen64's behind Super Mario 64
   (Japan), which then plays it by itself, frame for frame: a long test of the CPU. `study/ae350/rsp.sh`
   makes the result ready for the board. Neither game nor recording is here. The one it was tried with is
   ["1 Key"](https://tasvideos.org/7161S) by Tyler Kehne, MKDasher, sonicpacker, Snark, SilentSlayers,
   Gaehne D, Eru, ToT, Plush, sm64expert, dar gos, Superdavo0001, IsaacA and Dabs, from TASVideos.
-- `rtl/hdmi/` sends the picture with sound over HDMI; `hdmi_sound.sv` there ties
-  [hdl-util's transmitter](https://github.com/hdl-util/hdmi) to the console's picture.
-- `rtl/gowin/` joins MiSTer's console to the board, `rtl/ddr3/` is the DDR3 controller,
-  `boot/` the boot ROM and a small cartridge, `sim/` the simulations: `sys_build.sh`
-  makes the board's system, `build.sh` MiSTer's console alone.
+- `tools/run_test.py --rom CART.z64 FILE.core TEXT` loads both through EspressoTang and keeps what
+  the cartridge prints. `tools/play.py FILE.core CART.z64` plays with the PC's keyboard: arrows
+  for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
+- `study/ae350/sim.sh` simulates the whole console; `study/cpu/check.sh` checks the CPU against an interpreter with
+  random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound.
 - `fpga/dsp_test/` tests the FPGA's multipliers: `build.sh [SEED]`, then
   `tools/run_test.py FILE.core TEXT` loads it through EspressoTang, and
   `tools/dsp_line.py < TEXT` judges what it said.
@@ -42,32 +93,17 @@ It starts from [MiSTer's N64 core](https://github.com/MiSTer-devel/N64_MiSTer)
   and lists their slowest paths; `measure/setup.sh` says how. `measure/proof/run.sh`
   checks that the changed units do what the originals do.
 
-The toolchain is Tang-Build's, beside this repository, with TinyVCMI's and
-EspressoTang's tools. Packing multipliers needs
-[Apicula](https://github.com/aquasock/apicula/tree/epic/gw5ast138c) from `4128ace` on.
+## Where things are
 
-## The image
+- `study/` holds the working console and the steps to it, below.
+- `rtl/hdmi/` sends the picture with sound over HDMI; `hdmi_sound.sv` there ties
+  [hdl-util's transmitter](https://github.com/hdl-util/hdmi) to the console's picture.
+- `rtl/gowin/` joins MiSTer's console to the board, `rtl/ddr3/` is the DDR3 controller, the rest of `rtl/`
+  MiSTer's units changed here, `boot/` the boot ROM and a small cartridge, `sim/` the simulations:
+  `sys_build.sh` makes the board's system, `build.sh` MiSTer's console alone.
+- `.ai/core.db` is the project's memory, an SQLite file: a log of every step, and the measured facts.
 
-The whole console fills 84% of the slots, which the usual flow does not route. The image
-that runs has its placement in `fpga/n64/image_place.txt.gz`, put together from two others:
-
-    bash fpga/n64/build.sh
-    PLACED=$PWD/fpga/n64/image_place.txt.gz LOCK=all CONSOLE_X=30 SDC=$PWD/fpga/n64/image.sdc \
-    R2_FILE=$PWD/fpga/n64/image_router.cfg \
-    NEXTPNR_EXTRA="--router router2 --router2-tmg-ripup" \
-        bash fpga/n64/pnr.sh build/syn/top.json build/image 42
-    python3 fpga/sta.py build/image/s42/sta.json
-
-`image.sdc` asks more of the router than the clocks need; `sta.py` holds the result to
-the clocks. `NEXTPNR_HIMBAECHEL` must name a nextpnr with `fpga/nextpnr/`'s two patches:
-`router.patch` lets router2 work at this density, and `timing.patch`, for
-`gowin_arch_gen.py`, adds the multipliers' delays and mends those of a block RAM's port B.
-They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch` and
-`tools/nextpnr_arcs.patch`.
-
-## The study: how to reach a real console's speed
-
-`study/` holds what logs 4 to 20 measured. Nothing in it is part of the image that runs.
+### The study
 
 - `study/core/` is a small integer CPU of nine short steps with a second cache for code and
   data, to see what this FPGA can do: `check.sh` runs random programs on it beside an
@@ -138,11 +174,43 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   `check_test.sh` compares the DDR3's read checker changed there with the one in `rtl/ddr3/`.
   `train.patch` splits the DDR3 training's slowest steps; `train_test.sh` compares it the same way.
 
+## The toolchain's changes
+
+`NEXTPNR_HIMBAECHEL` must name a nextpnr with `fpga/nextpnr/`'s two patches:
+`router.patch` lets router2 work at this density, and `timing.patch`, for
+`gowin_arch_gen.py`, adds the multipliers' delays and mends those of a block RAM's port B.
+They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch` and
+`tools/nextpnr_arcs.patch`.
+
 `fpga/apicula/pll_clocks.patch`, for `apycula/chipdb.py`, links seven more PLL outputs to
 the global clock networks, so that six clocks from two PLLs reach them at once. The
 database, and nextpnr's from it, are to be built again after it.
+Packing multipliers needs [Apicula](https://github.com/aquasock/apicula/tree/epic/gw5ast138c) from `4128ace` on.
 
-## Found
+## The older image, MiSTer's console alone
+
+It boots Super Mario 64 to its title screen, too slow to play. The whole console fills 84% of the slots, which the usual flow does not route.
+
+- `fpga/n64/` is the console's image. After `measure/setup.sh`, `build.sh` makes the
+  netlist and `pnr.sh NETLIST OUT SEED...` places and routes it; the settings are below; `fpga/sta.py OUT/sN/sta.json` is the timing, which nextpnr's own does not
+  cover whole. `place.py` keeps the DDR3's logic where an image that works has it;
+  after a change to that logic, `LOCK=0` places it afresh and `ddr3_lock.py` keeps the
+  places of an image that passed on the board. `ddr3_only.sh` builds its DDR3 alone, which says how it trained:
+  `tools/ddr3_line.py`.
+
+The image that runs has its placement in `fpga/n64/image_place.txt.gz`, put together from two others:
+
+    bash fpga/n64/build.sh
+    PLACED=$PWD/fpga/n64/image_place.txt.gz LOCK=all CONSOLE_X=30 SDC=$PWD/fpga/n64/image.sdc \
+    R2_FILE=$PWD/fpga/n64/image_router.cfg \
+    NEXTPNR_EXTRA="--router router2 --router2-tmg-ripup" \
+        bash fpga/n64/pnr.sh build/syn/top.json build/image 42
+    python3 fpga/sta.py build/image/s42/sta.json
+
+`image.sdc` asks more of the router than the clocks need; `sta.py` holds the result to
+the clocks.
+
+### Found with it
 
 On the board: [nemu64-test](https://github.com/thelemmy/nemu64-test) starts 618 of its
 tests and prints the same 89 failure lines as the simulation as far as that went. The
@@ -153,13 +221,11 @@ on it now stops at the 28th, "Reserved integer/COP0 encodings raise RI".
 Six of six images with the DDR3's logic locked in place pass its memory test; without the
 lock one of three did.
 
-Super Mario 64 runs to its title screen, drawn as it should be. Texture filtering is on;
-dithering (which `study/ae350/`'s image has), texture level of detail and the picture's filters are off, for their size.
+Texture filtering is on in both images;
+dithering (which only `study/ae350/`'s has), texture level of detail and the picture's filters are off, for their size.
 
 Clocks: the console on 24.5 MHz, which is also the picture's pixel clock (640x480 at
-58.4 Hz), the DDR3 at 312.5 MHz. In `study/ae350/` the console is on 48.684 MHz, 0.004% from a
-real one's 48.682, so games and their music have the right speed; its CPU is on 68.2 MHz and the
-picture on 25 MHz.
+58.4 Hz), the DDR3 at 312.5 MHz.
 
 Multipliers: 102 of them on 128 of the 298 sites were right in 4,785,156 rounds
 on the board (seed 1), and as late as Gowin's model says.
@@ -174,3 +240,9 @@ Speed: worst path after placement, mean of three seeds, a multiplier counted as
 
 Size: the CPU, RSP, RDP and VI together take 67,332 of 138,240 LUT4, 79 of 340
 block RAMs and 160 of 298 multiplier sites.
+
+## Licence
+
+GPL-3.0-or-later, but for the parts `THIRD_PARTY.md` names; an FPGA image holds GPL-3.0-only code. This is a
+hobby project with no ties to Nintendo. Super Mario 64, its characters and its pictures, the one above included,
+belong to Nintendo and are not under this licence. No game, recording or other firmware is in this repository.
