@@ -21,7 +21,7 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
 | GoldenEye 007 | the American version's first minute, without a controller: it boots and plays its intro with picture and sound; not tried further |
-| Zelda: Ocarina of Time | the American version's (Rev 2) title scene, without a controller; the fog is wrong in places when the camera is low |
+| Zelda: Ocarina of Time | the American version's (Rev 2) title scene, without a controller |
 | Banjo-Kazooie | the American version's (Rev 1) opening, without a controller; there are thin lines across Rareware's logo |
 | Other games | **none has been tried** |
 | Controller | **not tried on the board**: there is code for the PC's keyboard (`tools/play.py`), none for a gamepad |
@@ -91,7 +91,7 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
   for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
 - `study/ae350/sim.sh` simulates the whole console, and `study/ae350/vi_test.sh` after it checks every pixel
   of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same;
-  `study/cpu/check.sh` checks the CPU against an interpreter with
+  `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera; `study/cpu/check.sh` checks the CPU against an interpreter with
   random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound.
 - `fpga/dsp_test/` tests the FPGA's multipliers: `build.sh [SEED]`, then
   `tools/run_test.py FILE.core TEXT` loads it through EspressoTang, and

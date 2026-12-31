@@ -78,7 +78,9 @@ static void vertices(uint32_t p, int n, int at) {
         } else { v->r = c >> 24; v->g = (c >> 16) & 255; v->b = (c >> 8) & 255; }
         float w = v->w; v->clip = (v->x < -w) | (v->x > w) << 1 | (v->y < -w) << 2 | (v->y > w) << 3 | (w < .01f) << 4 | (v->z > w) << 5
             | (v->x < -2*w || v->x > 2*w || v->y < -2*w || v->y > 2*w) << 6;
-        if (w >= .01f) { project(v); if (fog) { float f = v->z*v->iw*fm + fo; v->a = f < 0 ? 0 : f > 255 ? 255 : f; } }
+        if (w >= .01f) project(v);
+        // behind the camera too, where the N64's program takes 1/w for very large: the clipping goes on from this corner's fog
+        if (fog) { float f = v->z*(w >= .01f ? v->iw : 32768.f)*fm + fo; v->a = f < 0 ? 0 : f > 255 ? 255 : f; }
     }
 }
 static inline int32_t fx(float v) { v *= 65536.f; return v > 2.147e9f ? 0x7fffffff : v < -2.147e9f ? (int32_t)0x80000000 : (int32_t)v; }
