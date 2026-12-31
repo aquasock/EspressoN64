@@ -21,6 +21,8 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
 | GoldenEye 007 | the American version's first minute, without a controller: it boots and plays its intro with picture and sound; not tried further |
+| Zelda: Ocarina of Time | the American version's (Rev 2) title scene, without a controller; the fog is wrong in places when the camera is low, and a long note of the flute stuttered |
+| Banjo-Kazooie | the American version's (Rev 1) opening, without a controller; the music slows down for moments in full scenes, and there are thin lines across Rareware's logo |
 | Other games | **none has been tried** |
 | Controller | **not tried on the board**: there is code for the PC's keyboard (`tools/play.py`), none for a gamepad |
 | Saves, a menu, loading without a PC | not there yet |
@@ -67,7 +69,7 @@ TinyVCMI, which is not in its repository; without it a seed says "FAIL DDR3 sett
     # the core as EspressoTang loads it
     ../EspressoTang/tools/core_file.py build/study_ae350/pnr/s7/n64.fs n64.core
 
-    # the game with the AE350's program behind it
+    # the game with the AE350's program behind it, and made to start here if its cartridge has not the usual lockout chip
     HLE=.../mupen64plus-rsp-hle/src bash study/ae350/rsp.sh GAME.z64 GAME_ae350.z64
 
     # load both over USB and run for 60 seconds; BOARD_ADDRESS is the Tang's address in the network
@@ -82,6 +84,8 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
   makes the result ready for the board. Neither game nor recording is here. The one it was tried with is
   ["1 Key"](https://tasvideos.org/7161S) by Tyler Kehne, MKDasher, sonicpacker, Snark, SilentSlayers,
   Gaehne D, Eru, ToT, Plush, sm64expert, dar gos, Superdavo0001, IsaacA and Dabs, from TASVideos.
+- `tools/boot_rom.py GAME.z64 OUT.z64` makes a game for the lockout chips 6103, 6105 and 6106 start on this console, which
+  knows only the 6102's: `boot/start.s` goes before the game's own boot code. `study/ae350/rsp.sh` does it by itself.
 - `tools/run_test.py --rom CART.z64 FILE.core TEXT` loads both through EspressoTang and keeps what
   the cartridge prints. `tools/play.py FILE.core CART.z64` plays with the PC's keyboard: arrows
   for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
