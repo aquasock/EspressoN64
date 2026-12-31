@@ -15,17 +15,35 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 
 | | |
 | --- | --- |
-| Super Mario 64 | the Japanese version from power-on to the ending, on the speedrun's way, which leaves out most levels; the American one's title and demos |
+| Super Mario 64 | the Japanese version from power-on to the ending, on the speedrun's way, which leaves out most levels, and ten minutes played by hand; the American one's title and demos. For a moment the screen is white in the opening, when Peach has faded |
 | Speed | a median of 29 new pictures a second, of the 30 the game makes; the console's clock is within 0.004% of a real one's |
 | Picture | 640x480 over HDMI, with dithering and interlaced modes |
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
 | GoldenEye 007 | the American version's first minute, without a controller: it boots and plays its intro with picture and sound; not tried further |
 | Zelda: Ocarina of Time | the American version's (Rev 2) title scene, without a controller |
-| Banjo-Kazooie | the American version's (Rev 1) opening, without a controller; there are thin lines across Rareware's logo |
+| Banjo-Kazooie | the American version's (Rev 1) opening and its menu |
 | Other games | **none has been tried** |
-| Controller | **not tried on the board**: there is code for the PC's keyboard (`tools/play.py`), none for a gamepad |
+| Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |
 | Saves, a menu, loading without a PC | not there yet |
+
+### The controller
+
+A Wii Classic Controller on the dock's USB-A port, by an adapter that puts its two I2C lines on the port's data
+lines (SDA on D+, SCL on D-). It is not USB: a USB gamepad does not work there. The stick's middle is where it is when the controller is
+found, so leave it alone while plugging in.
+
+| Classic Controller | N64 |
+| --- | --- |
+| left stick, cross | stick, cross |
+| A, B, + | A, B, Start |
+| L or ZR | Z |
+| ZL | L |
+| R | R |
+| right stick | the four C buttons |
+| Y, -, X | C left, C down, C right |
+
+Home does nothing. The buttons are fixed in the FPGA's image (`study/rdp/wii_pad.v`): another arrangement needs a new one.
 
 ## How it is made
 
@@ -62,7 +80,7 @@ EspressoTang's repository is not public yet, so for now others can build an imag
     ONLY=netlist bash study/ae350/build.sh
     ONLY=pnr bash study/ae350/build.sh 1 2 3 4 5 6 7 8
 
-Use a seed whose lines at the end show no negative slack. Of the last eight, two of the four that were let finish did; of the eight before, one. Each image's DDR3
+Use a seed whose lines at the end show no negative slack. Of the last eight, five of the seven that were let finish did; of the eight before, two of four. Each image's DDR3
 settings are also compared with those of an image by Gowin's own tool, `build/ddr3_ctrl/vendor/impl/pnr/probe.fs` in
 TinyVCMI, which is not in its repository; without it a seed says "FAIL DDR3 settings", though its `n64.fs` is written.
 
@@ -93,6 +111,8 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
   of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same;
   `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera; `study/cpu/check.sh` checks the CPU against an interpreter with
   random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound.
+  `study/rdp/wii_test.sh` checks the controller's reader against a simulated controller and finds four wrong readers;
+  `study/ae350/pad_test.sh`, after `sim.sh`, has a cartridge ask the simulated console for it.
 - `fpga/dsp_test/` tests the FPGA's multipliers: `build.sh [SEED]`, then
   `tools/run_test.py FILE.core TEXT` loads it through EspressoTang, and
   `tools/dsp_line.py < TEXT` judges what it said.

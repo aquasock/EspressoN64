@@ -92,7 +92,7 @@ module setup (
     always @(posedge clk) begin
         rv <= it[3] ? {{11{rw[31]}}, rw[31:16]} : it == Z ? rw[26:0] : it == W ? 27'sd32767 : it == S ? {{11{rw[31]}}, rw[31:16]} : it == T ? {{11{rw[15]}}, rw[15:0]}
             : {19'd0, it[1:0] == 0 ? rw[31:24] : it[1:0] == 1 ? rw[23:16] : it[1:0] == 2 ? rw[15:8] : rw[7:0]};
-        co <= it[3] ? 24'sh100000 : it == Z ? 24'sh1000 : it[2] ? {1'b0, wa[cn]} : 24'sh400000;
+        co <= it[3] ? 24'sh100000 : it == Z ? 24'sh1000 : it[2] ? {2'b00, wa[cn][22:1]} : 24'sh400000;     // half of 1/w, as the N64's: the first line and the pixels beside an edge lie outside the corners, and w is over at 32768
         t1 <= {go && !rst, it, ph};
         if (t1[1:0] == 0) va <= pv; if (t1[1:0] == 1) vb <= pv;
         if (t1[1:0] == 2) begin h <= pv - va; m <= vb - va; a0 <= va; hi <= t1[5:2]; end

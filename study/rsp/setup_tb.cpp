@@ -61,7 +61,7 @@ static int check() {
             for (int c = 0; c < 3; c++) { ld e = fabsl(at(c, f[0], f[1], f[2]) - v[c]) - size * (1 + fabsl(gx)) - fabsl(gx) / 512 - mag * size * 65536; see(kd, e > 0 ? e : 0, T); }
             ld e = std::max(fabsl(f[3] - gy) - fabsl(gy) / 1e6L, fabsl(f[1] - gx) - fabsl(gx) / 1e6L) - by - mag; see(5, e > 0 ? e : 0, T); };
         if (h & 4) { for (int l = 0; l < 4; l++) { ld v[3]; for (int c = 0; c < 3; c++) v[c] = T.w[4 + c] >> (24 - 8 * l) & 255; four(q, l, f); all(1, v); } q += 8; }
-        if (h & 2) { for (int l = 0; l < 3; l++) { ld v[3]; for (int c = 0; c < 3; c++) v[c] = (l == 0 ? int16_t(T.w[7 + c] >> 16) : l == 1 ? int16_t(T.w[7 + c]) : 32767) * iw[c] / big; four(q, l, f); all(l == 2 ? 3 : 2, v); }
+        if (h & 2) { for (int l = 0; l < 3; l++) { ld v[3]; for (int c = 0; c < 3; c++) v[c] = (l == 0 ? int16_t(T.w[7 + c] >> 16) : l == 1 ? int16_t(T.w[7 + c]) : 32767) * iw[c] / big / 2; four(q, l, f); all(l == 2 ? 3 : 2, v); }
             for (int j = 0; j < 8; j++) if (q[j] & 0xffff) bad++; q += 8; }
         if (h & 1) { ld v[3]; for (int c = 0; c < 3; c++) v[c] = s32(T.w[10 + c]) / 1024.L; f[0] = hi(q[0]); f[1] = lw(q[0]); f[2] = hi(q[1]); f[3] = lw(q[1]); all(4, v); }
     }

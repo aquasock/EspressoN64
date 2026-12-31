@@ -9,13 +9,15 @@
 // asks for a line of counters: "N64ST", RDRAM reads and writes, cartridge
 // reads, fields of picture and the last RDRAM byte read from, 32 bits each. "J" and
 // four bytes are the first controller: A B Z start and the cross up down left right,
-// high bit first; 0 0 L R and C up down left right; the stick's x and y, signed.
+// high bit first; 0 0 L R and C up down left right; the stick's x and y, signed. A Wii Classic
+// Controller on the USB-A port is the same controller: the buttons of both count, and its stick while the other's rests.
 `default_nettype none
 module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     input  wire         clk1x, clk93, clk2x, clkvid, sys_clk,
     input  wire         up,                             // sys_clk: clocks and DDR3 are ready
     input  wire         rx,
     output reg          tx = 1'b1,
+    input  wire         scl_in, sda_in, output wire scl_low, sda_low,       // the USB-A port's I2C bus: wii_pad.v
     input  wire         pclk, prst,
     output wire         x_valid, input wire x_ready, output wire x_we, output wire [24:0] x_addr,
     output wire [255:0] x_wdata, output wire [31:0] x_wmask, input wire x_rvalid, input wire [255:0] x_rdata,
@@ -97,7 +99,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
             L_RUN: if (rgot) begin
                 if (jn != 3'd0) begin
                     jn <= jn - 1'b1; jsh <= {jsh[23:0], rbyte};
-                    if (jn == 3'd1) begin pad_l <= {jsh[23:0], rbyte}; pad_t <= !pad_t; end
+                    if (jn == 3'd1) pad_l <= {jsh[23:0], rbyte};
                 end else if (rbyte == "J") jn <= 3'd4;
                 else if (rbyte == "?") ask <= 1'b1;
             end
@@ -113,9 +115,14 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         run_2 <= {run_2[0], ls == L_RUN};
     end
 
+    wire [31:0] wii;
+    wii_pad #(`ifdef SIM .AGAIN(400), .WAKE(100), .SET(100) `endif) wiipad (.clk(sys_clk), .scl_in(scl_in), .sda_in(sda_in), .scl_low(scl_low), .sda_low(sda_low), .pad(wii), .here());
+    reg  [7:0]  beat = 8'd0;                            // both together, every 5 us
+    reg  [31:0] pad_b = 32'd0;
+    always @(posedge sys_clk) begin beat <= beat + 1'b1; if (beat == 0) begin pad_b <= {pad_l[31:16] | wii[31:16], pad_l[15:0] != 0 ? pad_l[15:0] : wii[15:0]}; pad_t <= !pad_t; end end
     (* async_reg = "true" *) reg [2:0] pad_s = 3'd0;
     reg  [31:0] pad = 32'd0;                            // held long before pad_t says so
-    always @(posedge clk1x) begin pad_s <= {pad_s[1:0], pad_t}; if (pad_s[2] != pad_s[1]) pad <= pad_l; end
+    always @(posedge clk1x) begin pad_s <= {pad_s[1:0], pad_t}; if (pad_s[2] != pad_s[1]) pad <= pad_b; end
 
     // ---- the PIF's ROM, written into the console before it starts
     reg  [31:0] pif [0:511];

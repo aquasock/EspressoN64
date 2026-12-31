@@ -1,0 +1,5 @@
+// The dock's USB-A port as an I2C bus, as EspressoTang e2d8907 has it in fpga/core/top.cst: SDA is D+, SCL is D-.
+IO_LOC "i2c_sda" H13;
+IO_PORT "i2c_sda" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "i2c_scl" G13;
+IO_PORT "i2c_scl" IO_TYPE=LVCMOS33 PULL_MODE=UP;
