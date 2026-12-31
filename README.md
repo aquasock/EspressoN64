@@ -3,10 +3,10 @@
 A Nintendo 64 for the Sipeed Tang Console 138K, built with open tools. It boots
 Super Mario 64 with its picture on HDMI. The image of `fpga/n64/` is too slow to play. That of
 `study/ae350/`, where the board's AE350 processor does the RSP's work, runs the title and the
-demos at full speed, 29 new pictures a second, but stops after some minutes at the most: with the
-DDR3 at 312.5 MHz the AE350 now and then reads a wrong byte. The same image with the DDR3 at 300 or
-287.5 MHz ran for four minutes without one, but the memory is not specified for clocks that low. There is no sound yet, and the controller is the
-PC's keyboard, which has not been tried on the board.
+demos at full speed, 29 new pictures a second. It used to stop within 40 s on a wrong byte from the
+DDR3; since the DDR3's training sets the read delay lower it ran three times for 50 s without one,
+and has not been run for longer. There is no sound yet, and the controller is the PC's keyboard,
+which has not been tried on the board.
 GPL-3.0-or-later, but for the parts `THIRD_PARTY.md` names; an FPGA image holds
 GPL-3.0-only code.
 

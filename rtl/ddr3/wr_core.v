@@ -2223,8 +2223,10 @@ endmodule
 //      own pattern on every READ the lag classifier counts, and locks at its
 //      second pass in a row;
 //   5. centring: from tap 4 a locked lane is stepped up a tap at a time while
-//      it passes, then set to the middle of the window from tap 0 to the last
-//      passing tap, which needs no step past the bottom (TOOL-040, TOOL-041);
+//      it passes, then set to a quarter of the window from tap 0 to the last
+//      passing tap, which needs no step past the bottom (TOOL-040, TOOL-041).
+//      EspressoN64: not to its middle. These READs are isolated, and dense
+//      traffic reads wrong from tap 48 where they pass up to 77 (FPG-020);
 //   6. the fill's write alignment over d 0..7, b 0..7 with address data,
 //      choosing the first of two passing neighbours (TOOL-043), and at it the
 //      lanes' read rotations; the core is left filled, with address data on.
@@ -2684,9 +2686,9 @@ module ddr3_seq #(
                 state <= S_C2;
             end else begin
                 // now at tap 4 + u + 1 after a failure, or 4 + u at the limit;
-                // the window is taps 0 .. 4 + u, its middle (4 + u) / 2
+                // the window is taps 0 .. 4 + u, a quarter of it (4 + u) / 4
                 lane_u[8*li +: 8] <= u;
-                cnt <= (8'd4 + u + (pass_now[li] ? 8'd0 : 8'd1)) - ((8'd4 + u) >> 1);
+                cnt <= (8'd4 + u + (pass_now[li] ? 8'd0 : 8'd1)) - ((8'd4 + u) >> 2);
                 state <= S_C5;
             end
             S_C5: if (cnt == 8'd0)
