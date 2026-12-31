@@ -23,6 +23,8 @@ int main(int argc, char** argv) {
     for (int i = 2; i < argc; i++) { std::string a = argv[i]; if (a == "--us") us = strtoull(argv[++i], 0, 10); else if (a == "--until") until = argv[++i]; else if (a == "--ppm") ppm = argv[++i]; }
     for (size_t i = (8 << 20) + (64 << 10); i < 16 << 20; i++) ddr[i] = rand();
     memcpy(&ddr[0x11000000], rom.data(), rom.size());
+    // BADMEM=ADDRESS,N: the Nth time that line is read its byte 9 comes as its byte 1, as on the board (FPG-019)
+    u64 bada = ~0ull; int badn = 0; if (const char* e = getenv("BADMEM")) sscanf(e, "%llx,%d", &bada, &badn);
     std::deque<u32> rd; u64 np = 0, ns = 0; int bb = 0, bd = 0; u8 bv = 0; bool stop = false, hvs = true; std::vector<u8> hp; int fields = 0;
     const double VP = 900 / 48.79; double vnext = 0;
     t->rx = 1; t->prst = 1; ctl.rst = 1;
@@ -44,7 +46,7 @@ int main(int argc, char** argv) {
             if (V) { u64 b = (u64)A * 32; if (b + 32 > ddr.size()) return fprintf(stderr, "past the memory: %llx\n", b), 1;
                 if (W) { for (int i = 0; i < 32; i++) if (!(M >> i & 1)) ddr[b + i] = ((u8*)D)[i]; } else rd.push_back(A); }
             t->x_ready = ctl.r; t->x_rvalid = 0;
-            if (ctl.dv) { if (rd.empty()) return fprintf(stderr, "an answer to nobody\n"), 1; t->x_rvalid = 1; memcpy(&t->x_rdata, &ddr[(u64)rd.front() * 32], 32); rd.pop_front(); }
+            if (ctl.dv) { if (rd.empty()) return fprintf(stderr, "an answer to nobody\n"), 1; t->x_rvalid = 1; memcpy(&t->x_rdata, &ddr[(u64)rd.front() * 32], 32); if (rd.front() == bada / 32 && !--badn) { ((u8*)&t->x_rdata)[9] = ((u8*)&t->x_rdata)[1]; fprintf(stderr, "planted in the DDR3's answer\n"); } rd.pop_front(); }
         }
         if (es) {
             t->up = ++ns > 30; if (ns == 40) { r->n64_sys__DOT__size = rom.size(); r->n64_sys__DOT__ls = 4; }

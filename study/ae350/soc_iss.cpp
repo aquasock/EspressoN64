@@ -14,7 +14,13 @@ static struct { int kind; u32 a; bool w; int z; u64 d; bool err; } q;           
 static float fl(u32 v) { float f; memcpy(&f, &v, 4); return f; }
 static u32 un(float f) { u32 v; memcpy(&v, &f, 4); return f != f ? 0x7fc00000 : v; }
 static u64 cycles; static u32 f[32], x[32], pc, mc, mtvec, mepc, mcause, mtval, mstatus, mie, mscratch, cca;
-static u64 ask(int kind, u32 a, bool w, int z, u64 d) { q = {kind, a, w, z, d, false}; swapcontext(&cpu, &bus); return q.d; }
+// BADBUS=ADDRESS,N: the Nth time a doubleword of the memory is read its second byte comes as that of the doubleword before (FPG-019)
+static u64 ask(int kind, u32 a, bool w, int z, u64 d) {
+    static u32 bad = 0; static int n = -1; static u64 last; if (n < 0) { n = 0; if (const char* e = getenv("BADBUS")) sscanf(e, "%x,%d", &bad, &n); }
+    q = {kind, a, w, z, d, false}; swapcontext(&cpu, &bus);
+    if (kind == 2 && !w) { if (n && z == 3 && a == bad && !--n) { q.d = (q.d & ~0xff00ull) | (last & 0xff00); fprintf(stderr, "planted on the bus\n"); } last = q.d; }
+    return q.d;
+}
 struct Line { u32 tag; bool v, dirty; uint8_t b[32]; }; static Line ic[256][4], dc[256][4]; static int rot;
 static void die(const char* s, u32 a) { printf("ae350: %s %08x at %08x\n", s, a, pc); fflush(stdout); exit(1); }
 static void out(Line& l, int set) { if (l.v && l.dirty) for (int i = 0; i < 4; i++) { u64 d; memcpy(&d, l.b + 8 * i, 8); ask(2, (l.tag << 13 | set << 5) + 8 * i, true, 3, d); } l.dirty = false; }

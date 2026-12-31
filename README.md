@@ -91,8 +91,10 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   `rsp.sh GAME.z64 OUT.z64` puts the RSP's program for games (`rsp.c`) behind a game: its graphics are
   `geo.c`'s, its sound mupen64plus-rsp-hle's as `study/rsp/port.py` changes it for this memory, which
   `study/rsp/port_test.sh JOBS.pak` checks. If it stops, it shows why in hexadecimal on the game's
-  picture; it watches its own program and variables, and `DEFS=-DCHECK=1` counts wrong reads too.
-  `play.py GAME.z64 FILE.core...` runs a game on the board until that happens, for four minutes at most.
+  picture; it watches its own program and variables, says on which side of the bridge's store a wrong
+  word arose, and `DEFS=-DCHECK=1` counts wrong reads too.
+  `play.py GAME.z64 FILE.core...` runs a game on the board until that happens, for `SECONDS` (50) at most.
+  In simulation `BADMEM=` (`study/full/sim.cpp`) and `BADBUS=` (`soc_iss.cpp`) plant such a wrong byte on either side.
   `ratio.sh SEED_DIR OUT_DIR N:M...` packs a routed design again with other clocks for the AE350's bus and
   the DDR3, for tests only. `mem.sh OUT.z64` makes a memory test of one minute for the AE350, `mem.py`
   reads what it says, and `wake.py` changes a cartridge's boot code so that the test runs beside it. `burst_test.sh` tries the AE350's bridge with the

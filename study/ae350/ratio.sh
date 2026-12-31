@@ -3,7 +3,7 @@
 # ratio.sh SEED_DIR OUT_DIR N[:M]...: a routed design packed again with the bus of the AE350, and with it the N64's CPU, at 1/N of the
 # AE350's 750 MHz, and the DDR3's clock at M * 12.5 MHz. Its timing was judged for 11:25. For tests on the board only.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); source "$root/tools/env.sh"; in=$(realpath "$1"); out=$(realpath -m "$2"); shift 2; mkdir -p "$out"
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); export APICULA_FORK=${APICULA_FORK:-$root/build/apicula}; source "$root/tools/env.sh"; in=$(realpath "$1"); out=$(realpath -m "$2"); shift 2; mkdir -p "$out"
 vcmi=${TINYVCMI:-$root/../TinyVCMI}; export PYTHONDONTWRITEBYTECODE=1; set +u; source "$vcmi/tools/openflow_env.sh"; set -u
 one() {
     python3 - "$in/routed.json" "$out/$1.json" "$1" <<'P'

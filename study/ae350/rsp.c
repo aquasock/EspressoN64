@@ -113,22 +113,40 @@ static void alarm(uint32_t ms) { TIME(3) = ~0u; uint32_t h = TIME(1), l = TIME(0
 static void paint(const uint32_t* w) { for (int b = 0; b < 4; b++) if (geo_image[b] && geo_image[b] < 0x7d0000) hexpage((uint16_t*)(RAM + geo_image[b]), 320, w); flush(); settle(); }
 // WATCH: after each job a quarter of the program is compared with a copy of it, and before the next this file's variables with
 // what they were after the last. At the first word that is not right it stops (11) with st: 0 words wrong, 1 jobs done, 2 the last
-// job's kind, 3 seconds, then eight times {address, read, right, read again from the memory}
+// job's kind, 3 seconds, then three times {address, read, its copy, read again, cycles, the copy again, cycles, read from the DDR3}.
+// "Again" is past the cache but not past the bridge, which keeps the last lines: if it took few cycles the bridge still had the
+// line, and right then means that the line came right from the DDR3 and went wrong behind the bridge's store; wrong then and right
+// from the DDR3 means that it came wrong into the store. 28 and 29: cycles of such a read when the bridge has the line, and when
+// not; 30 good words read so to see whether it does have them, 31 of these with few cycles for both.
 #define COPY ((uint32_t*)0x5f000000)
 #define VARS ((uint32_t*)0x5f100000)
 static int kept, last_kind;
-static void differs(uint32_t* p, uint32_t v, uint32_t is) {
-    flush(); W(0x8000) = 0; FENCE; uint32_t n = st[0]++; if (n < 8) { uint32_t* q = st + 4 + 4 * n; q[0] = (uint32_t)p; q[1] = v; q[2] = is; q[3] = *(v32*)p; }
+static void differs(uint32_t* p, uint32_t x, uint32_t y, uint32_t v, uint32_t t, uint32_t u, uint32_t w) {
+    flush(); W(0x8000) = 0; FENCE; uint32_t n = st[0]++; if (n < 3) { uint32_t* e = st + 4 + 8 * n; e[0] = (uint32_t)p; e[1] = x; e[2] = y; e[3] = v; e[4] = t; e[5] = u; e[6] = w; e[7] = *(v32*)p; }
 }
-static void program(int part, int parts) {
-    uint32_t n = __data_start - _start; for (uint32_t i = n * part / parts, e = n * (part + 1) / parts; i < e; i++) if (__builtin_expect(_start[i] != COPY[i], 0)) differs(_start + i, _start[i], COPY[i]);
+// two words past the cache, and the cycles of each. All in registers: a line fetched for anything else would push one out of the bridge
+#define TWICE(p, q, v, t, u, w) do { uint32_t c0_, c1_, c2_; __asm__ volatile("fence\n csrc 0x7ca, %7\n csrr %2, mcycle\n lw %0, 0(%5)\n fence\n csrr %3, mcycle\n lw %1, 0(%6)\n fence\n csrr %4, mcycle\n csrs 0x7ca, %7" \
+    : "=&r"(v), "=&r"(u), "=&r"(c0_), "=&r"(c1_), "=&r"(c2_) : "r"(p), "r"(q), "r"(2) : "memory"); t = c1_ - c0_; w = c2_ - c1_; } while (0)
+static void __attribute__((noinline)) far(void) {       // how long it takes when the bridge has no such line
+    uint32_t v, t, u, w; for (int i = 0; i < 2; i++) { flush(); W(0x8000) = 0; FENCE; TWICE(COPY, COPY + 256, v, t, u, w); } st[29] = t < w ? t : w;
 }
+static void __attribute__((noinline)) same(uint32_t* a, uint32_t* b, uint32_t n) {
+    uint32_t s = 0, few = st[29] / 2;                   // at the first word only to have the code in its cache
+    for (uint32_t i = 0; ; i++) {
+        uint32_t x, y, v, t, u, w;
+        for (; ; i++) { if (i >= n) return; x = a[i]; y = b[i]; if (__builtin_expect(x != y || i == s, 0)) break; }
+        TWICE(a + i, b + i, v, t, u, w);
+        if (i == s) { if (s) { st[28] = t > w ? t : w; st[30]++; st[31] += t < few && w < few; s = ~0u; } else s = 514; }
+        if (x != y) differs(a + i, x, y, v, t, u, w);
+    }
+}
+static void program(int part, int parts) { uint32_t n = __data_start - _start, i = n * part / parts & ~7u, e = part + 1 == parts ? n : n * (part + 1) / parts & ~7u; same(_start + i, COPY + i, e - i); }
 static uint32_t* const vars_end = imem;
-static void keep(void) { memcpy(VARS, __bss_start, (vars_end - __bss_start) * 4); }
+static void keep(void) { memcpy(VARS, __bss_start, (vars_end - __bss_start) * 4); flush(); }     // so that what is compared comes from the memory
 static uint32_t since;
 static void stall(uint32_t why);
 static void watched(void) { if (!st[0]) return; st[1] = turns; st[2] = last_kind; st[3] = sim ? 0 : (TIME(0) - since) / 68181818; stall(11); }
-static void unkept(void) { for (uint32_t *p = __bss_start, *q = VARS; p < vars_end; p++, q++) if (__builtin_expect(*p != *q, 0) && !(p >= st && p < st + 36)) differs(p, *p, *q); watched(); }
+static void unkept(void) { uint32_t n = st - __bss_start; same(__bss_start, VARS, n); same(st + 36, VARS + n + 36, vars_end - st - 36); watched(); }
 static void stall(uint32_t why) {
     static uint32_t w[60]; __asm__ volatile("csrci mstatus, 8"); if (!sim) alarm(0);
     for (int i = 0; i < 60; i++) w[i] = 0xeeeeeeee;
@@ -230,7 +248,7 @@ int rsp(void) {
     sim = CSRR("mimpid") == 0x53494d; __asm__ volatile("csrs 0x7ca, %0\n fence.i\n csrs mstatus, %1" :: "r"(3), "r"(0x6000));
     probed = PAST_CACHE || BY_LINE ? probe() : 0; by_line = BY_LINE && !probed; trapped = 0; say(by_line ? "the RSP's program, cache by the line\n" : "the RSP's program, cache as a whole\n");
     unsigned* r = &reg; hle_init(&H, RAM, (uint8_t*)dmem, (uint8_t*)imem, r, r, r, r, r, &status, r, r, r, r, r, r, r, r, r, r, r, r, 0);
-    H.hle_gfx = 1; sum0 = sum(); if (WATCH) memcpy(COPY, _start, (__data_start - _start) * 4); if (CHECK) idle(1); if (!sim) { alarm(0); __asm__ volatile("csrs mie, %0\n csrsi mstatus, 8" :: "r"(128)); }
+    H.hle_gfx = 1; sum0 = sum(); if (WATCH) { memcpy(COPY, _start, (__data_start - _start) * 4); far(); } if (CHECK) idle(1); if (!sim) { alarm(0); __asm__ volatile("csrs mie, %0\n csrsi mstatus, 8" :: "r"(128)); }
     for (;;) {
         if (!sim && seen.tasks[1] == 1) since = TIME(0);
         if (!CHECK) {

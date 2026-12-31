@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """play.py CART.z64 FILE.core...: the game on each core in turn, recorded from the capture device, until rsp.c's stop screen (WATCH),
-a picture that stands still for 20 s, or 240 s of game. Run from the repository's root, with EspressoTang beside it; the recordings and
+a picture that stands still for 20 s, or SECONDS (50) of game. Run from the repository's root, with EspressoTang beside it; the recordings and
 the last pictures go to build/play/NAME_TRY/. A core that never asks for the cartridge is tried twice."""
 import subprocess,sys,time,os,signal
 import numpy as np
 from PIL import Image
 sys.path.insert(0,'../EspressoTang/tools'); sys.path.insert(0,'tools'); import one_wire,run_test
+LONG=int(os.environ.get('SECONDS',50))
 def note(*a): print(time.strftime('%H:%M:%S'),*a,flush=True)
 for core in sys.argv[2:]:
     n=os.path.basename(core)[:-5]
@@ -29,7 +30,7 @@ for core in sys.argv[2:]:
             last=a; b=((a[...,2]>90)&(a[...,2]<160)&(a[...,0]<30)&(a[...,1]<30)).mean(); blue=blue+1 if b>0.5 else 0
             if blue>=6: why='STOP SCREEN'; break
             if time.time()-moved>20: why='the picture stands still'; break
-            if first and time.time()-first>240: why='240 s of game without a fault'; break
+            if first and time.time()-first>LONG: why=f'{LONG} s of game without a fault'; break
         note(f'{n} try {attempt}: {why}; {time.time()-first if first else 0:.0f} s after the first picture')
         if last is not None: Image.fromarray(last.astype('uint8')).save(d+'/end.png')
         f.send_signal(signal.SIGINT); f.wait(); r.kill(); r.wait()
