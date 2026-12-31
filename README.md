@@ -3,8 +3,9 @@
 A Nintendo 64 for the Sipeed Tang Console 138K, built with open tools. It boots
 Super Mario 64 with its picture on HDMI. The image of `fpga/n64/` is too slow to play. That of
 `study/ae350/`, where the board's AE350 processor does the RSP's work, runs the title and the
-demos at full speed, 29 new pictures a second, but stops after some minutes at the most: the
-AE350 now and then reads a wrong byte. There is no sound yet, and the controller is the
+demos at full speed, 29 new pictures a second, but stops after some minutes at the most: with the
+DDR3 at 312.5 MHz the AE350 now and then reads a wrong byte. The same image with the DDR3 at 300 or
+287.5 MHz ran for four minutes without one, but the memory is not specified for clocks that low. There is no sound yet, and the controller is the
 PC's keyboard, which has not been tried on the board.
 GPL-3.0-or-later, but for the parts `THIRD_PARTY.md` names; an FPGA image holds
 GPL-3.0-only code.
@@ -90,7 +91,11 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   `rsp.sh GAME.z64 OUT.z64` puts the RSP's program for games (`rsp.c`) behind a game: its graphics are
   `geo.c`'s, its sound mupen64plus-rsp-hle's as `study/rsp/port.py` changes it for this memory, which
   `study/rsp/port_test.sh JOBS.pak` checks. If it stops, it shows why in hexadecimal on the game's
-  picture; `DEFS=-DCHECK=1` counts wrong reads too. `burst_test.sh` tries the AE350's bridge with the
+  picture; it watches its own program and variables, and `DEFS=-DCHECK=1` counts wrong reads too.
+  `play.py GAME.z64 FILE.core...` runs a game on the board until that happens, for four minutes at most.
+  `ratio.sh SEED_DIR OUT_DIR N:M...` packs a routed design again with other clocks for the AE350's bus and
+  the DDR3, for tests only. `mem.sh OUT.z64` makes a memory test of one minute for the AE350, `mem.py`
+  reads what it says, and `wake.py` changes a cartridge's boot code so that the test runs beside it. `burst_test.sh` tries the AE350's bridge with the
   bursts its caches make, by TinyVCMI's testbench.
 - `fpga/sta.py` judges a routed design, `fpga/path.py` shows its slowest paths cell by cell.
 - `study/ddr3/latency.sh` measures how long a read waits in the DDR3 controller.

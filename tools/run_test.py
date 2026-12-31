@@ -2,14 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run a test core on the board and keep what it says.
 
-    tools/run_test.py [--seconds N] [--rom ROM.z64] [--start TEXT] <file.core> <text file>
+    tools/run_test.py [--seconds N] [--rom ROM.z64] [--start TEXT] [--pad SECOND:HEX,...] <file.core> <text file>
 
 The board must be on the PC's USB with EspressoOS at its prompt and be in the
 PC's network: it fetches the file itself, to /sd/cores, and `core` loads it. The
 core in the FPGA's flash is not touched, and comes back in the end by itself
 (`reload` over USB), and the file is deleted. With --rom the core is asked to run
 that cartridge (rtl/gowin/n64_sys.v), and the time starts when it does; a line of
-its counters is asked for every five seconds and at the end.
+its counters is asked for every five seconds and at the end. --pad presses the first
+controller's buttons at those seconds, four bytes in hexadecimal as n64_sys.v has them.
 """
 import argparse
 import os
@@ -38,9 +39,11 @@ def main():
     parser.add_argument("--seconds", type=float, default=6)
     parser.add_argument("--rom")
     parser.add_argument("--start", default="N64", help="what starts the time without --rom")
+    parser.add_argument("--pad", default="")
     parser.add_argument("core")
     parser.add_argument("text")
     args = parser.parse_args()
+    pads = [(float(t), bytes.fromhex(b)) for t, b in (p.split(":") for p in args.pad.split(",") if p)]
     rom = b""
     if args.rom:
         with open(args.rom, "rb") as source:
@@ -61,6 +64,7 @@ def main():
             part = ser.read(65536)
             if part and start not in said and start in said + part:
                 end = time.monotonic() + args.seconds
+                began = time.monotonic()
                 ask = time.monotonic() + 5
             said += part
             if rom and b"N64 ready" in said:
@@ -70,6 +74,8 @@ def main():
                 print(f"cartridge sent in {time.monotonic() - begun:.1f} s")
                 rom = b""
                 end = time.monotonic() + 10
+            if args.rom and start in said and pads and time.monotonic() - began >= pads[0][0]:
+                ser.write(b"J" + pads.pop(0)[1])
             if args.rom and start in said and time.monotonic() > min(ask, end - 0.3):
                 ser.write(b"?")
                 ask = time.monotonic() + 5

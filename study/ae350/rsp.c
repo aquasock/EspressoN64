@@ -15,6 +15,7 @@
 #include "hle_internal.h"
 #include "hle.h"
 #include "memory.h"
+#include "hexpage.h"
 typedef volatile uint32_t v32;
 #define W(a) (*(v32*)(0xe8000000u + (a)))
 #define CSRR(n) ({ uint32_t v_; __asm__ volatile("csrr %0, " n : "=r"(v_)); v_; })
@@ -28,6 +29,12 @@ typedef volatile uint32_t v32;
 #endif
 #ifndef CHECK
 #define CHECK 0                                         // each list made twice and compared with what the memory has, and more; it stops at the first fault
+#endif
+#ifndef WATCH
+#define WATCH !CHECK
+#endif
+#ifndef PLANT
+#define PLANT 0                                         // 1: a fault of each kind, to see them counted; with WATCH in a variable, and with 2 in the program
 #endif
 #ifndef TRY
 #define TRY 0                                           // N: the stall's screen after the Nth graphics task, to try it
@@ -92,7 +99,8 @@ static uint32_t *lo, *hi, *sent; static int going;
 // The program watches itself. At the first fault it stops for good, with all there is to know in hexadecimal on the game's own
 // pictures. why: 1 the RDP does not read on, 2 the game starts nothing, 3 TRY, 4 a task takes too long (trap_pc: where it was),
 // 5 a trap, 6 the RDP is not where the list ends, 7 DMEM read twice differs, 8 a list is not the same made twice, 9 the program changed
-// 10 the time for counting is over. What idle() and the lists made twice have counted, in st:
+// 10 the time for counting is over, 11 the program or its variables are not what they were (WATCH). 2 with WATCH: three seconds without a job after 100 pictures.
+// With CHECK, what idle() and the lists made twice have counted, in st:
 //  0 MB read from the DDR3, 1 words wrong, of these 2 right when read again from the cache, 3 right when fetched again, 4 wrong still
 //  5 thousands of rounds of a sum in registers, 6 wrong; 7 thousands of loads from the first cache, 8 wrong; 9 lists wrong
 // 10 the first five words wrong: {address, read, right, 1 to 3 as above}; 30 the first list wrong: {job, words, first word, there, made again, a third time}
@@ -102,21 +110,29 @@ static uint32_t probed, turns, sum0, bad[8];
 static uint32_t sum(void) { uint32_t s = 0; for (uint32_t* p = _start; p < __data_start; p++) s = (s << 1 | s >> 31) + *p; return s; }
 #define TIME(i) (((v32*)0xe6000000)[i])
 static void alarm(uint32_t ms) { TIME(3) = ~0u; uint32_t h = TIME(1), l = TIME(0), t = l + ms * 75000; if (TIME(1) != h) { h = TIME(1); t = ms * 75000; l = 0; } TIME(2) = t; TIME(3) = ms ? h + (t < l) : ~0u; }
-static uint16_t glyph(uint32_t d) {                     // 3 by 5 points
-    switch (d) { case 0: return 0x7b6f; case 1: return 0x2c97; case 2: return 0x73e7; case 3: return 0x73cf; case 4: return 0x5bc9; case 5: return 0x79cf; case 6: return 0x79ef; case 7: return 0x7249;
-        case 8: return 0x7bef; case 9: return 0x7bcf; case 10: return 0x7bed; case 11: return 0x6bae; case 12: return 0x7927; case 13: return 0x6b6e; case 14: return 0x79e7; } return 0x79e4;
+static void paint(const uint32_t* w) { for (int b = 0; b < 4; b++) if (geo_image[b] && geo_image[b] < 0x7d0000) hexpage((uint16_t*)(RAM + geo_image[b]), 320, w); flush(); settle(); }
+// WATCH: after each job a quarter of the program is compared with a copy of it, and before the next this file's variables with
+// what they were after the last. At the first word that is not right it stops (11) with st: 0 words wrong, 1 jobs done, 2 the last
+// job's kind, 3 seconds, then eight times {address, read, right, read again from the memory}
+#define COPY ((uint32_t*)0x5f000000)
+#define VARS ((uint32_t*)0x5f100000)
+static int kept, last_kind;
+static void differs(uint32_t* p, uint32_t v, uint32_t is) {
+    flush(); W(0x8000) = 0; FENCE; uint32_t n = st[0]++; if (n < 8) { uint32_t* q = st + 4 + 4 * n; q[0] = (uint32_t)p; q[1] = v; q[2] = is; q[3] = *(v32*)p; }
 }
-static void paint(const uint32_t* w) {
-    for (int b = 0; b < 4; b++) if (geo_image[b] && geo_image[b] < 0x7d0000) {
-        volatile uint16_t* m = (uint16_t*)(RAM + geo_image[b]); for (int i = 0; i < 320 * 236; i++) m[i] = 0x1500;      // 0015: blue
-        for (int i = 0; i < 56; i++) for (int k = 0; k < 8; k++) { uint32_t g = glyph(w[i] >> (28 - 4 * k) & 15);
-            for (int y = 0; y < 10; y++) for (int x = 0; x < 6; x++) if (g >> (14 - y / 2 * 3 - x / 2) & 1) m[(12 + i / 4 * 15 + y) * 320 + 16 + i % 4 * 72 + k * 8 + x] = 0xffff; }
-    }
-    flush(); settle();
+static void program(int part, int parts) {
+    uint32_t n = __data_start - _start; for (uint32_t i = n * part / parts, e = n * (part + 1) / parts; i < e; i++) if (__builtin_expect(_start[i] != COPY[i], 0)) differs(_start + i, _start[i], COPY[i]);
 }
+static uint32_t* const vars_end = imem;
+static void keep(void) { memcpy(VARS, __bss_start, (vars_end - __bss_start) * 4); }
+static uint32_t since;
+static void stall(uint32_t why);
+static void watched(void) { if (!st[0]) return; st[1] = turns; st[2] = last_kind; st[3] = sim ? 0 : (TIME(0) - since) / 68181818; stall(11); }
+static void unkept(void) { for (uint32_t *p = __bss_start, *q = VARS; p < vars_end; p++, q++) if (__builtin_expect(*p != *q, 0) && !(p >= st && p < st + 36)) differs(p, *p, *q); watched(); }
 static void stall(uint32_t why) {
     static uint32_t w[60]; __asm__ volatile("csrci mstatus, 8"); if (!sim) alarm(0);
     for (int i = 0; i < 60; i++) w[i] = 0xeeeeeeee;
+    if (WATCH && !sim && why != 11) { st[1] = turns; st[2] = last_kind; st[3] = (TIME(0) - since) / 68181818; program(0, 1); }
     w[0] = why; w[1] = probed; w[2] = trap_pc; w[3] = trap_why; w[4] = trap_ra; w[5] = trap_val; w[6] = sum0; w[7] = sum(); w[8] = seen.tasks[1]; w[9] = seen.tasks[2]; w[10] = turns; w[11] = seen.words;
     w[12] = (uint32_t)lo; w[13] = (uint32_t)hi; w[14] = (uint32_t)sent; w[15] = seen.wraps; w[16] = seen.unknown; w[17] = seen.trouble; w[18] = seen.cycles[1] / 750; w[19] = seen.cycles[2] / 750;
     for (int i = 0; i < 36; i++) w[20 + i] = st[i];
@@ -181,9 +197,6 @@ void HleVerboseMessage(void* u, const char* m, ...) {} void HleInfoMessage(void*
 void HleProcessAlistList(void* u) {} void HleProcessRdpList(void* u) {} void HleShowCFB(void* u) {}
 
 // while there is nothing to do: does what this core reads and reckons come out right? A few microseconds at a time
-#ifndef PLANT
-#define PLANT 0                                         // 1: a fault of each kind, to see them counted
-#endif
 #define BLOCK ((v32*)0x5e000000)
 enum { WORDS = 1 << 16 };                               // 256 KiB: none of it is in the first cache when its turn comes again
 static uint32_t near_[1024] __attribute__((aligned(32)));
@@ -217,12 +230,15 @@ int rsp(void) {
     sim = CSRR("mimpid") == 0x53494d; __asm__ volatile("csrs 0x7ca, %0\n fence.i\n csrs mstatus, %1" :: "r"(3), "r"(0x6000));
     probed = PAST_CACHE || BY_LINE ? probe() : 0; by_line = BY_LINE && !probed; trapped = 0; say(by_line ? "the RSP's program, cache by the line\n" : "the RSP's program, cache as a whole\n");
     unsigned* r = &reg; hle_init(&H, RAM, (uint8_t*)dmem, (uint8_t*)imem, r, r, r, r, r, &status, r, r, r, r, r, r, r, r, r, r, r, r, 0);
-    H.hle_gfx = 1; sum0 = sum(); if (CHECK) idle(1); if (!sim) { alarm(0); __asm__ volatile("csrs mie, %0\n csrsi mstatus, 8" :: "r"(128)); }
+    H.hle_gfx = 1; sum0 = sum(); if (WATCH) memcpy(COPY, _start, (__data_start - _start) * 4); if (CHECK) idle(1); if (!sim) { alarm(0); __asm__ volatile("csrs mie, %0\n csrsi mstatus, 8" :: "r"(128)); }
     for (;;) {
-        static uint32_t since; if (!sim && seen.tasks[1] == 1) since = TIME(0);
-        if (!CHECK) while (!(W(0x4000) >> 31)) ;
+        if (!sim && seen.tasks[1] == 1) since = TIME(0);
+        if (!CHECK) {
+            for (uint32_t t0 = CSRR("mcycle"); !(W(0x4000) >> 31); ) if (WATCH && !sim && seen.tasks[1] > 100 && CSRR("mcycle") - t0 > 2250000000u) stall(2);
+            if (WATCH && kept && seen.tasks[1] > 1) unkept();
+        }
         if (CHECK && (sim ? seen.tasks[1] == 3 : seen.tasks[1] > 1 && TIME(0) - since > 15u * 68181818)) stall(10);
-        for (uint32_t t0 = CSRR("mcycle"); idle(0), !(W(0x4000) >> 31); ) if (seen.tasks[1] && CSRR("mcycle") - t0 > 750000000) stall(2);
+        if (CHECK) for (uint32_t t0 = CSRR("mcycle"); idle(0), !(W(0x4000) >> 31); ) if (seen.tasks[1] && CSRR("mcycle") - t0 > 750000000) stall(2);
         turns++;                                        // bit 31, whether the RSP runs, is from its own clock: not true for a moment after BREAK as at E800_8000
         uint32_t t = CSRR("mcycle"); flush(); W(0x8000) = 0; FENCE;            // what the N64 has written since is not in here
         if (!sim) alarm(300);
@@ -238,6 +254,7 @@ int rsp(void) {
         if (sim) { say("task "); num(k); num(t / 750); if (k == 1) num(seen.words); say("\n"); }
         if (status & SP_STATUS_TASKDONE) W(0x2010) = 0x4000;
         if (TRY && k == 1 && seen.tasks[1] == TRY) stall(3);
-        W(0x4000) = 1;
+        W(0x4000) = 1; last_kind = k;
+        if (WATCH) { program(turns & 3, 4); watched(); kept = 1; keep(); if (PLANT == 1 && seen.tasks[1] == 2) ((uint8_t*)&sum0)[1] ^= 0x5a; if (PLANT == 2 && seen.tasks[1] == 2) _start[3000] ^= 0x5500; }
     }
 }
