@@ -3,7 +3,7 @@
 // and the RDP's triangle commands with their edges and slopes. Written for this measurement.
 #include "geo.h"
 #include <string.h>
-struct geo_count geo_n; int geo_kind, geo_nolight; void (*geo_draw)(const float *, const float *, const float *);
+struct geo_count geo_n; int geo_kind, geo_nolight, geo_near = 1; void (*geo_draw)(const float *, const float *, const float *);
 #ifdef COUNT
 #define N(x) x
 #else
@@ -76,7 +76,7 @@ static void vertices(uint32_t p, int n, int at) {
             v->r = r > 255 ? 255 : r; v->g = g > 255 ? 255 : g; v->b = bl > 255 ? 255 : bl;
             if (gen) { v->s = (nx*M[sp][0][0] + ny*M[sp][1][0] + nz*M[sp][2][0])*ts*4; v->t = (nx*M[sp][0][1] + ny*M[sp][1][1] + nz*M[sp][2][1])*tt*4; }
         } else { v->r = c >> 24; v->g = (c >> 16) & 255; v->b = (c >> 8) & 255; }
-        float w = v->w; v->clip = (v->x < -w) | (v->x > w) << 1 | (v->y < -w) << 2 | (v->y > w) << 3 | (w < .01f) << 4 | (v->z > w) << 5
+        float w = v->w; v->clip = (v->x < -w) | (v->x > w) << 1 | (v->y < -w) << 2 | (v->y > w) << 3 | (w < .01f || geo_near && v->z < -w) << 4 | (v->z > w) << 5
             | (v->x < -2*w || v->x > 2*w || v->y < -2*w || v->y > 2*w) << 6;
         if (w >= .01f) project(v);
         // behind the camera too, where the N64's program takes 1/w for very large: the clipping goes on from this corner's fog
@@ -135,7 +135,7 @@ static void setup(const V *a, const V *b, const V *c) {
 }
 static int clipto(V *p, int n, int plane) {
     V q[12]; int m = 0;
-#define D(v) (plane == 0 ? (v).w - .01f : plane == 1 ? 2*(v).w + (v).x : plane == 2 ? 2*(v).w - (v).x : plane == 3 ? 2*(v).w + (v).y : 2*(v).w - (v).y)
+#define D(v) (plane == 0 ? (v).w - .01f : plane == 5 ? (v).z + (v).w : plane == 1 ? 2*(v).w + (v).x : plane == 2 ? 2*(v).w - (v).x : plane == 3 ? 2*(v).w + (v).y : 2*(v).w - (v).y)
     for (int i = 0; i < n; i++) { const V *u = p + i, *v = p + (i + 1 == n ? 0 : i + 1); float du = D(*u), dv = D(*v);
         if (du >= 0) q[m++] = *u;
         if ((du >= 0) != (dv >= 0)) { float t = du/(du-dv); const float *fu = &u->x, *fv = &v->x; float *fq = &q[m++].x; for (int k = 0; k < 14; k++) fq[k] = fu[k] + (fv[k]-fu[k])*t; } }
@@ -152,7 +152,7 @@ static void tri(int i, int j, int k) {
     if (a->clip & b->clip & c->clip & 0x3f) { N(geo_n.rejected++); return; }
     if (!((a->clip | b->clip | c->clip) & 0x50)) { if (facing(a, b, c)) setup(a, b, c); else N(geo_n.culled++); return; }
     V p[12]; p[0] = *a; p[1] = *b; p[2] = *c; int n = 3; N(geo_n.clipped++);
-    for (int e = 0; e < 5 && n >= 3; e++) n = clipto(p, n, e);
+    for (int e = 0; e < 5 + geo_near && n >= 3; e++) n = clipto(p, n, e);
     if (n < 3) return;
     for (int e = 0; e < n; e++) project(p + e);
     if (!facing(p, p+1, p+2)) { N(geo_n.culled++); return; }

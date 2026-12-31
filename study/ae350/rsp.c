@@ -196,12 +196,14 @@ static uint32_t* send(uint32_t* o) {
     if (hi - o <= ROOM) { rdp_reads(); o = sent = lo; going = 0; seen.wraps++; }
     geo_mark = mark(o); return o;
 }
-// which of the graphics programs: its data has its name in it
+// which of the graphics programs: its data has its name in it, and NoN there if it draws what is nearer than the near plane
 static int kind_of(uint32_t data) {
+    geo_near = 1;
     char t[0x800]; for (int i = 0; i < 0x800; i++) t[i] = RAM[(data + i) & 0x7fffff];
     for (int i = 0; i < 0x7c0; i++) {
         if (!memcmp(t + i, "RSP SW Version", 14)) return 0;
-        if (!memcmp(t + i, "RSP Gfx ucode ", 14)) { for (int k = i + 14; k < i + 60; k++) if (!memcmp(t + k, " 2.", 3)) return 2; return 1; }
+        if (!memcmp(t + i, "RSP Gfx ucode ", 14)) { for (int k = i + 14; k < i + 40; k++) if (!memcmp(t + k, "NoN", 3)) geo_near = 0;
+            for (int k = i + 14; k < i + 60; k++) if (!memcmp(t + k, " 2.", 3)) return 2; return 1; }
     }
     return -1;
 }
