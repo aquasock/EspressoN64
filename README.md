@@ -22,6 +22,7 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
 | GoldenEye 007 | the American version boots and plays its intro with picture and sound; it stops when a file is chosen in its menu, so it cannot be played yet |
 | Zelda: Ocarina of Time | the American version's (Rev 2) title scene, without a controller |
+| Star Fox 64 | the American version (Rev 1), its first mission played by hand for ten minutes, at full speed with picture and sound |
 | Banjo-Kazooie | the American version's (Rev 1) opening and its menu; it froze once at the title after buttons were pressed, perhaps by GoldenEye's fault |
 | Other games | **none has been tried** |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |
