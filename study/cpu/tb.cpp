@@ -172,7 +172,7 @@ int main(int c,char**v){
                 else if(k<8) E(3u<<26|(sub+(rnd()%4)*16));
                 else if(k<9) E(2u<<26|(P.size()+1+sk));
                 else if(k<10){ E(I(15,0,28,0x8000)); E(I(13,28,28,((int)P.size()+3+sk)*4)); E(S(28,0,rnd()&1?0:29,0,8+(rnd()&1))); if((P.back()&63)==8) P.back()&=~0xf800; }
-                else { int z=rnd()%3; u32 a=z==0&&(kinds&64)?0xa0170000:z==1&&(kinds&32)?0x04030000|(rnd()&1)<<27:z==2&&(kinds&128)?0xa4006000:0x80170000; a+=(rnd()%4)*64; E(I(15,0,28,a>>16)); E(I(13,28,28,a)); E(S(28,0,31,0,9)); }   // the same four, uncached, mapped, or in the I/O
+                else { int z=rnd()%3; u32 a=z==0&&(kinds&64)?0xa0170000:z==1&&(kinds&32)?0x04030000|(rnd()&1)<<27:z==2&&(kinds&128)?0xa4006000:0x80170000; a+=z==1&&(kinds&32)&&rnd()%2?0x200+(rnd()&1)*0x100:(rnd()%4)*64; E(I(15,0,28,a>>16)); E(I(13,28,28,a)); E(S(28,0,31,0,9)); }   // the same four, uncached, mapped, or in the I/O
                 E(alus()); for(int j=0;j<sk;j++) E(alu()); }
             else E(alu());
         }
@@ -180,6 +180,9 @@ int main(int c,char**v){
         auto subs=[&](int at){ P.resize(at,0); for(int s=0;s<4;s++){ P.resize(at+s*16,0); for(int j=0;j<4+s*2;j++) E(alus()); E(S(31,0,0,0,8)); E(alus()); } P.resize(at+64,0); E(S(31,0,0,0,8)); E(0); E(S(31,0,0,0,8)); E(0); };
         subs(sub); for(size_t k=0;k<P.size();k++) wr(M,k*4,4,P[k]);
         P.clear(); subs(0); for(size_t k=0;k<P.size();k++){ wr(M,0x170000+k*4,4,P[k]); wr(M,0x130000+k*4,4,P[k]); wr(X,0x6000+k*4,4,P[k]); }       // (0x04030000 is mapped to 0x130000); no pointer reaches any of them
+        // from there 32 MB on, where the same page is mapped again: a call and a jump whose targets differ from where they stand in the upper 8 bits
+        P.assign(0xe0,0); P[0x80]=S(31,0,28,0,0x25); P[0x81]=3u<<26|0x06030280>>2; P[0x83]=S(28,0,0,0,8); P[0xa0]=S(31,0,0,0,8); P[0xa1]=I(9,9,9,1); P[0xc0]=2u<<26|0x06030340>>2; P[0xc1]=I(9,10,10,1); P[0xd0]=S(31,0,0,0,8); P[0xd1]=I(9,9,9,3);
+        for(size_t k=0x80;k<P.size();k++) wr(M,0x130000+k*4,4,P[k]);
         P.clear(); E(I(15,0,9,0x5000)); E(MTC(9,12)); E(I(15,0,9,0x8000)); E(I(13,9,9,0x400)); E(S(9,0,0,0,8)); E(0); for(size_t k=0;k<P.size();k++) wr(X,k*4,4,P[k]);
         N=M; Y=X; memset(R,0,sizeof R); memset(C,0,sizeof C); memset(T,0,sizeof T); for(int j=0;j<32;j++) T[j].hi=1ull<<62; HI=LO=latch=0; C[12]=0x70400004; C[11]=0xffffffff; C[15]=0xb22; C[16]=0x7006e463; pc=0xbfc00000; npc=pc+4; annul=ll=ds=false; memset(F,0,sizeof F); fcsr=0; for(auto&q:fw) q.clear();
         t=new Vcpu; t->rst=1; t->clk=0; struct Q{ long first; unsigned char d[32]; }; std::deque<Q> q; std::deque<std::pair<long,u32>> qi; long cyc=0, slow=0; std::map<u32,long> due; std::deque<long> ios; St last{}; bool have=false; long cnt=0;

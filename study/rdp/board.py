@@ -16,7 +16,7 @@ def sub(s, a, b):
 
 
 open(t+'/rtl/RDP_FBread.vhd','w').write(open(T+'RDP_fetch.vhd').read()+open(T+'RDP_FBread.vhd').read())
-for f in ('AI','RDP','DDR3Mux','RDP_raster','RDP_pipeline','RDP_TexTile','RDP_TexSingle','RDP_raster_perspcorr','n64top'): open(f'{t}/rtl/{f}.vhd','w').write(open(f'{T}{f}.vhd').read())
+for f in ('AI','VI_linefetch','VI_outProcess','RDP','DDR3Mux','RDP_raster','RDP_pipeline','RDP_TexTile','RDP_TexSingle','RDP_raster_perspcorr','n64top'): open(f'{t}/rtl/{f}.vhd','w').write(open(f'{T}{f}.vhd').read())
 for f in ('n64_mem','n64_nine','n64_pic','n64_snd'): open(f'{t}/rtl/gowin/{f}.v','w').write(open(f'{T}{f}.v').read())
 s=open(T+'n64_sys.v').read()
 s=re.sub(r"    sdram_chip chip \(.*?\);\n","    assign sdr_ras = m_ras, sdr_cas = m_cas, sdr_we = m_we, sdr_ba = m_ba, sdr_a = m_a, sdr_dqm = m_dqm, sdr_o = m_out, sdr_oe = m_oe, m_in = sdr_i;\n",s)

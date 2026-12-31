@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); source "$r
 d=$root/build/full_sim; mkdir -p "$d/rtl"; r=$root/study/rdp
 if [[ ${ONLY:-} != v ]]; then
     cat "$r/RDP_fetch.vhd" "$r/RDP_FBread.vhd" >"$d/rtl/RDP_FBread.vhd"; python3 "$here/top.py" "$r/n64top.vhd" "$d/n64top.vhd"
-    rtl="$d/rtl/RDP_FBread.vhd"; for f in AI RDP DDR3Mux RDP_raster RDP_pipeline RDP_TexTile RDP_TexSingle RDP_raster_perspcorr; do rtl+=" $r/$f.vhd"; done
+    rtl="$d/rtl/RDP_FBread.vhd"; for f in AI VI_linefetch VI_outProcess RDP DDR3Mux RDP_raster RDP_pipeline RDP_TexTile RDP_TexSingle RDP_raster_perspcorr; do rtl+=" $r/$f.vhd"; done
     for f in "$root"/study/console/*.vhd "$root"/rtl/*.vhd; do [[ " $rtl" == */$(basename "$f")* ]] || rtl+=" $f"; done
     cd "$root/build/n64"; wd=wfull; f="--std=08 -frelaxed --workdir=$wd -P$wd"
     bash lib.sh $wd $rtl; ghdl -a $f "$here/cpu_tang.vhd"; ghdl -a $f "$d/n64top.vhd"

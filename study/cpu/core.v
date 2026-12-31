@@ -68,7 +68,8 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     // ------------------------------------------------ F1
     reg  v1; reg [31:0] pc1;
     wire kill = rp_r || rd_r || gd || sj;
-    // where a branch seen before went: {there, whatever the history says, pc[18:11], target[23:2]}
+    // where a branch seen before went: {there, whatever the history says, pc[18:11], target[23:2]}. The upper 8 bits are taken
+    // from where it stands: M1 sees whether they are the target's (x_pf), and a jump that goes farther is not kept (m1_far)
     wire e1 = v1 && bq[31] && bq[29:22] == pc1[18:11] && (bq[30] || bh_q[1]); wire [31:0] e1_t = {pc1[31:24], bq[21:0], 2'b00};                          // what is before X
     // (the history comes late from its RAM: it chooses last)
     (* keep *) wire        pc_e = e1 && !ptk && !kill;
@@ -190,7 +191,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     assign mf_v = vr && r_wt && r_mf && !syb, mf_d = r_mfd, mf_rd = r_c0;
     reg  r_cf, r_fm, r_fs, r_bc, x_fm, x_fs, x_bc, m1_bc, w_ct; wire f_wait, f_idle, f_trap, f_cc, f_pbx; wire [4:0] f_rd; wire [31:0] f_csr; wire [63:0] f_b;
     reg  x_mdv, x_syv, mdb, syb;                        // one of md's, of sys's, in X; there or further on
-    reg r_j, x_j, m1_j, r_ra, x_ra, m1_ra, r_bog, x_bog, m1_bog, m2_bog, r_ack, x_ack, m1_ack, m2_ack, x_pb, m1_pb;
+    reg r_j, x_j, m1_j, r_ra, x_ra, m1_ra, r_bog, x_bog, m1_bog, m2_bog, r_ack, x_ack, m1_ack, m2_ack, x_pb, m1_pb, x_pf, x_far, m1_far;
     reg [1:0] r_mz; reg r_mu, r_mq;                     // memory: size, unsigned, 64 bits
     (* ram_style = "distributed" *) reg [63:0] ra [0:31]; (* ram_style = "distributed" *) reg [63:0] rb [0:31];
     initial for (k = 0; k < 32; k = k + 1) begin ra[k] = 0; rb[k] = 0; end
@@ -225,6 +226,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
         x_i16 <= r_i16; x_pt <= r_pt; x_ptk <= r_ptk; x_cb <= r_cb; x_jr <= r_jr; x_lk <= r_lk; x_cc <= r_cc;
         x_op <= r_op; x_32 <= r_32; x_sub <= r_sub; x_uns <= r_uns; x_shk <= r_shk; x_sa <= r_sa; x_sv <= r_sv; x_s64 <= r_ms[2];
         x_j <= r_j; x_ra <= r_ra; x_bog <= r_bog; x_ack <= r_ack; x_pb <= r_ptk && r_pt[23:2] != r_bt[23:2];
+        x_pf <= r_ptk && r_pt[31:24] != r_bt[31:24]; x_far <= r_bt[31:24] != pcr[31:24];
         x_mz <= r_mz; x_mu <= r_mu; x_mq <= r_mq;
         x_mdv <= rgo && r_md; x_syv <= rgo && r_sy;
         mdb <= !rst && ((rgo && r_md) || x_mdv || m1_mdv || m2_mdv || md_ok || md_busy); syb <= !rst && ((rgo && r_sy) || x_syv || m1_syv || m2_syv || c_sy || sy_busy);
@@ -261,7 +263,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
         m1_x <= x_x; m1_iw <= x_iw; m1_iu <= x_iu; m1_io <= x_io; m1_sc <= x_sc; m1_ov <= x_ov; m1_tr <= x_tr; m1_te <= x_te; m1_tn <= x_tn; m1_ext <= x_ext; m1_mem <= x_mem; m1_mk <= x_mk;
         m1_sub <= x_sub; m1_32 <= x_32; m1_neg <= x_i16[15]; m1_syo <= x_syo; m1_c0 <= x_c0; m1_xc <= x_xc; m1_ce <= x_ce;
         m1_mdv <= !k1 && !rst && x_mdv; m1_syv <= !k1 && !rst && x_syv;
-        m1_j <= x_j; m1_ra <= x_ra; m1_bog <= x_bog; m1_ack <= x_ack; m1_pb <= x_pb;
+        m1_j <= x_j; m1_ra <= x_ra; m1_bog <= x_bog; m1_ack <= x_ack; m1_pb <= x_pb || x_pf; m1_far <= x_far && !x_jr;
         if (rst) vm1 <= 1'b0;
     end
     // branch: 000 beq 001 bne 010 blez 011 bgtz 1x0 bltz 1x1 bgez ({ri, ri ? rt[0] : op[1], op[0]})
@@ -275,7 +277,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
         rd_an <= m1_cb && m1_lk && !tk;
         rd_t <= !m1_jr && (tk || m1_j); rd_a <= m1_bt; rd_b <= m1_jr ? m1_a[31:0] : m1_p8;
         btw <= (live1 && ((m1_cb && tk) || m1_j || (m1_jr && !m1_ra))) || (live1 && m1_bog); btw_a <= pcm1[10:2];
-        btw_d <= {!m1_bog, !m1_cb, pcm1[18:11], m1_jr ? m1_a[23:2] : m1_bt[23:2]};
+        btw_d <= {!m1_bog && !m1_far, !m1_cb, pcm1[18:11], m1_jr ? m1_a[23:2] : m1_bt[23:2]};
         bw <= live1 && m1_cb; bw_a <= pcm1[12:2]; bw_d <= tk ? (m1_bh[1] ? 2'd3 : m1_bh + 2'd1) : (m1_bh[1] ? m1_bh - 2'd1 : 2'd0);
     end
     assign md_go = m1_mdv && !kd, md_op = m1_c0[3:0], md_a = m1_a, md_b = m1_b;

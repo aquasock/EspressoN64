@@ -20,6 +20,7 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Picture | 640x480 over HDMI, with dithering and interlaced modes |
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
+| GoldenEye 007 | the American version's first minute, without a controller: it boots and plays its intro with picture and sound; not tried further |
 | Other games | **none has been tried** |
 | Controller | **not tried on the board**: there is code for the PC's keyboard (`tools/play.py`), none for a gamepad |
 | Saves, a menu, loading without a PC | not there yet |
@@ -59,7 +60,7 @@ EspressoTang's repository is not public yet, so for now others can build an imag
     ONLY=netlist bash study/ae350/build.sh
     ONLY=pnr bash study/ae350/build.sh 1 2 3 4 5 6 7 8
 
-Use a seed whose lines at the end show no negative slack. Of the last eight only one did. Each image's DDR3
+Use a seed whose lines at the end show no negative slack. Of the last eight, two of the four that were let finish did; of the eight before, one. Each image's DDR3
 settings are also compared with those of an image by Gowin's own tool, `build/ddr3_ctrl/vendor/impl/pnr/probe.fs` in
 TinyVCMI, which is not in its repository; without it a seed says "FAIL DDR3 settings", though its `n64.fs` is written.
 
@@ -84,7 +85,8 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
 - `tools/run_test.py --rom CART.z64 FILE.core TEXT` loads both through EspressoTang and keeps what
   the cartridge prints. `tools/play.py FILE.core CART.z64` plays with the PC's keyboard: arrows
   for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
-- `study/ae350/sim.sh` simulates the whole console; `study/cpu/check.sh` checks the CPU against an interpreter with
+- `study/ae350/sim.sh` simulates the whole console, and `study/ae350/vi_test.sh` after it checks every pixel
+  of pictures 320, 440 and 640 wide; `study/cpu/check.sh` checks the CPU against an interpreter with
   random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound.
 - `fpga/dsp_test/` tests the FPGA's multipliers: `build.sh [SEED]`, then
   `tools/run_test.py FILE.core TEXT` loads it through EspressoTang, and
