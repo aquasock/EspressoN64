@@ -14,7 +14,7 @@ if [[ ! -x $d/sim || -n $(find "$here" "$root/rtl" -newer "$d/sim" -name '*.[vch
         mister) two=1; two_top=n64top ver=$root/rtl/gowin/altera.v cpp=mister rtl="$root/rtl/*.vhd";;
         old) rtl="$root/study/console/*.vhd $root/rtl/*.vhd"; cpp=player; ver="$root/rtl/gowin/altera.v $root/rtl/gowin/n64_mem.v $root/rtl/gowin/n64_sys.v";;
         new|short) cat "$here/RDP_fetch.vhd" "$here/RDP_FBread.vhd" >"$d/rtl/RDP_FBread.vhd"         # a file more than MiSTer's list has
-            rtl="$d/rtl/RDP_FBread.vhd $here/RDP.vhd $here/RDP_raster.vhd $here/RDP_pipeline.vhd $here/RDP_TexTile.vhd $here/RDP_TexSingle.vhd $here/RDP_raster_perspcorr.vhd"
+            rtl="$d/rtl/RDP_FBread.vhd $here/RDP.vhd $here/DDR3Mux.vhd $here/RDP_raster.vhd $here/RDP_pipeline.vhd $here/RDP_TexTile.vhd $here/RDP_TexSingle.vhd $here/RDP_raster_perspcorr.vhd"
             for f in "$root"/study/console/*.vhd "$root"/rtl/*.vhd; do [[ " $rtl" == */$(basename "$f")* ]] || rtl+=" $f"; done
             [[ $kind == new ]] || { cp "$root/build/n64/src/rtl/RDP_command.vhd" "$d/rtl/"; python3 "$here/../ae350/edit.py" "$d/rtl/RDP_command.vhd"; rtl+=" $d/rtl/RDP_command.vhd"; }
             top=$here/n64top.vhd cpp=player; ver="$root/rtl/gowin/altera.v $here/n64_mem.v $here/n64_nine.v $here/n64_pic.v $here/n64_sys.v"; [[ $kind == new ]] || ver+=" $here/../rsp/setup.v"

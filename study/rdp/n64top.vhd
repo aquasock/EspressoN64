@@ -81,6 +81,7 @@ entity n64top is
       ddr3_BURSTCNT           : out std_logic_vector(7 downto 0) := (others => '0'); 
       ddr3_ADDR               : out std_logic_vector(28 downto 0) := (others => '0');                       
       ddr3_DIN                : out std_logic_vector(63 downto 0) := (others => '0');
+      ddr3_LINE               : out std_logic;
       ddr3_BE                 : out std_logic_vector(7 downto 0) := (others => '0'); 
       ddr3_WE                 : out std_logic := '0';
       ddr3_RD                 : out std_logic := '0';    
@@ -307,6 +308,7 @@ architecture arch of n64top is
    signal rspfifo_nearfull       : std_logic;    
    signal rspfifo_empty          : std_logic;    
 
+   signal rdpfifo_Line           : std_logic;
    signal rdpfifo_Din            : std_logic_vector(91 downto 0);
    signal rdpfifo_Wr             : std_logic;  
    signal rdpfifo_nearfull       : std_logic;    
@@ -770,6 +772,7 @@ begin
       ddr3_DOUT            => ddr3_DOUT,       
       ddr3_DOUT_READY      => ddr3_DOUT_READY, 
       
+      fifoout_Line         => rdpfifo_Line,
       fifoout_Din          => rdpfifo_Din,     
       fifoout_Wr           => rdpfifo_Wr,      
       fifoout_nearfull     => rdpfifo_nearfull,
@@ -1434,6 +1437,7 @@ begin
       ddr3_BURSTCNT    => ddr3_BURSTCNT,   
       ddr3_ADDR        => ddr3_ADDR,                           
       ddr3_DIN         => ddr3_DIN,        
+      ddr3_LINE        => ddr3_LINE,
       ddr3_BE          => ddr3_BE,         
       ddr3_WE          => ddr3_WE,         
       ddr3_RD          => ddr3_RD,         
@@ -1456,6 +1460,7 @@ begin
       rspfifo_nearfull => rspfifo_nearfull,
       rspfifo_empty    => rspfifo_empty,
       
+      rdpfifo_Line     => rdpfifo_Line,
       rdpfifo_Din      => rdpfifo_Din,     
       rdpfifo_Wr       => rdpfifo_Wr,      
       rdpfifo_nearfull => rdpfifo_nearfull,

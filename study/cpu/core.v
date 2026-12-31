@@ -46,6 +46,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     wire        fi_we = f_v ? f_i : o_v && o_i, fd1 = f_v ? !f_i && !f_n : o_v && !o_i; wire f_unc = !f_v || f_x[2];      // not to be kept
     assign      ci_ok = !f_v && !o_v; reg fd2; reg [63:0] fd_l;
     wire [9:0]  fi_a = {ff_x[1:0], ff_a[11:5], ff_a[4] ^ ff_n};
+    reg         meant;                                  // the line of code coming in is one that the program went to (below)
     wire [11:0] f_t = {!f_unc, f_a[22:12]};
     always @(posedge clk) begin fd2 <= fd1 && !rst; if (fd1) fd_l <= ff_d[63:0]; end
     // beside each two instructions, in the bits a block RAM has over, what kind they are: {SPECIAL, JR ra, a jump, a branch}. D
@@ -60,7 +61,7 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     always @(posedge clk) begin
         if (!stall) begin ic0_q <= ic0[pc[13:4]]; ic1_q <= ic1[pc[13:4]]; bq <= bt[pc[10:2]]; it_q <= it[pc[13:5]]; bh_q <= bh[pc[12:2]]; end
         if (fi_we) begin ic0[fi_a] <= {kind(ff_d[127:96]), kind(ff_d[95:64]), ff_d[127:64]}; ic1[fi_a] <= {kind(ff_d[63:32]), kind(ff_d[31:0]), ff_d[63:0]}; end
-        if (fi_we || (ci_i && ci_ok)) it[fi_we ? fi_a[9:1] : ci_a[13:5]] <= fi_we ? {f_t[11] && ff_n, f_t[10:0]} : 12'd0;
+        if (fi_we || (ci_i && ci_ok)) it[fi_we ? fi_a[9:1] : ci_a[13:5]] <= fi_we ? {f_t[11] && ff_n && meant, f_t[10:0]} : 12'd0;
         if (btw) bt[btw_a] <= btw_d;
         if (bw) bh[bw_a] <= bw_d;
     end
@@ -387,6 +388,16 @@ module core #(parameter [31:0] PC0 = 32'hbfc00000) (
     // ------------------------------------------------ misses
     // A load's: what follows starts again at once, and gets to M1 just as l2's answer is in. Code's: l2 is asked from D
     // (ei), and again from M2 if it could not listen then. hold stops the fetch when the line will take longer.
+    // A line asked for from D may be a wrong guess's, and what is there may still be on its way from the cartridge: the N64 never
+    // fetches such a line, so no program throws it out of the cache. It is kept only if it is the line of the last instruction
+    // that got to M2 without its code, until two others have been through (a slot's branch is run again before it). That one is
+    // fetched again and again until its line is kept: were it to be in M2 when the line comes, a wait in R could go on for ever.
+    reg  [1:0]  need; reg [22:5] need_a; wire came = live2 && m2_im && !m2_x;
+    always @(posedge clk) begin
+        if (rst) need <= 2'd0; else if (came) need <= 2'b11; else if (c_vp) need <= need << 1;
+        if (came) need_a <= {m2_ip, pcm2[11:5]};
+        if (f_v && !f_n) meant <= (came && m2_ack) || (need[1] && need_a == f_a[22:5]);
+    end
     reg         pend, busy, w_u; reg p_i; reg [2:0] p_x; reg [22:4] p_a;
     wire        rl = rp_r && rp_miss;
     wire        ei = vd && !ihit && d_c && !shold && !stall && !kill && !busy && !pend && !hold;

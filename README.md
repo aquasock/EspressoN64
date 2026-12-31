@@ -5,7 +5,8 @@ Super Mario 64 with its picture on HDMI. The image of `fpga/n64/` is too slow to
 `study/ae350/`, where the board's AE350 processor does the RSP's work, runs the title and the
 demos at full speed, 29 new pictures a second. It used to stop within 40 s on a wrong byte from the
 DDR3; since the DDR3's training sets the read delay lower it ran three times for 50 s without one,
-and has not been run for longer. There is no sound yet, and the controller is the PC's keyboard,
+and has not been run for longer. Six of [PeterLemon's test programs](https://github.com/PeterLemon/N64)
+run on it as they are. There is no sound yet, and the controller is the PC's keyboard,
 which has not been tried on the board.
 GPL-3.0-or-later, but for the parts `THIRD_PARTY.md` names; an FPGA image holds
 GPL-3.0-only code.
@@ -116,7 +117,8 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   results would cost.
 - `study/rdp/` is an RDP that reads up to eight lines of the framebuffer or of a texture ahead
   and keeps its ninth bits in an SDRAM chip of their own (`RDP_fetch.vhd`, `n64_nine.v`).
-  The picture for the HDMI port is in the DDR3, three fields of it, with 16 lines on the chip
+  The picture for the HDMI port is in the DDR3, six fields of 640x240 with 16 bits a
+  pixel, two of them woven when the game sends interlaced ones, with 12 lines on the chip
   (`n64_pic.v`; `pic_test.sh` tests it by itself, `shown.py` compares it with what was drawn).
   `play.sh new|old|mister FRAME.rdp...` counts the ticks it, the one before it and MiSTer's
   need for a frame, in simulation; `compare.py` says whether the first two leave the same
@@ -142,7 +144,7 @@ Six of six images with the DDR3's logic locked in place pass its memory test; wi
 lock one of three did.
 
 Super Mario 64 runs to its title screen, drawn as it should be. Texture filtering is on;
-dithering, texture level of detail and the picture's filters are off, for their size.
+dithering (which `study/ae350/`'s image has), texture level of detail and the picture's filters are off, for their size.
 
 Clocks: the console on 24.5 MHz, which is also the picture's pixel clock (640x480 at
 58.4 Hz), the DDR3 at 312.5 MHz.

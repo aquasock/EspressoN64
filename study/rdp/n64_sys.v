@@ -131,7 +131,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     end
 
     wire        dd_busy, dd_we, dd_rd, dd_ready, sd_ena, sd_rnw, sd_did, sd_done;
-    wire [7:0]  dd_n, dd_be;
+    wire [7:0]  dd_n, dd_be; wire dd_line;
     wire [28:0] dd_a;
     wire [63:0] dd_in, dd_out;
     wire [26:0] sd_a;
@@ -185,12 +185,12 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         .VI_AAOFF(1'b1), .VI_DIVOTOFF(1'b1), .VI_NOISEOFF(1'b0), .VI_7BITPERCOLOR(1'b0), .VI_DIRECTFBMODE(1'b0),
         .CICTYPE(4'd0), .RAMSIZE8(1'b1), .FASTRAM(1'b0), .FASTROM(1'b0), .INSTRCACHEON(1'b1), .DATACACHEON(1'b1),
         .DATACACHESLOW(4'd0), .DATACACHEFORCEWEB(1'b0), .DATACACHETLBON(1'b1), .RANDOMMISS(4'd0),
-        .DISABLE_BOOTCOUNT(1'b0), .DISABLE_DTLBMINI(1'b0), .DDR3SLOW(4'd0), .DISABLEFILTER(1'b0), .DISABLEDITHER(1'b1),
+        .DISABLE_BOOTCOUNT(1'b0), .DISABLE_DTLBMINI(1'b0), .DDR3SLOW(4'd0), .DISABLEFILTER(1'b0), .DISABLEDITHER(1'b0),
         .DISABLELOD(1'b1), .write9(1'b1), .read9(1'b1), .wait9(1'b1), .writeZ(1'b1), .readZ(1'b1),
         .increaseSSHeaderCount(1'b0), .save_state(1'b0), .load_state(1'b0), .savestate_number(2'd0),
         .pifrom_wraddress(pif_a), .pifrom_wrdata(pif_q), .pifrom_wren(pif_we),
         .ddr3_BUSY(dd_busy), .ddr3_DOUT(dd_out), .ddr3_DOUT_READY(dd_ready), .ddr3_BURSTCNT(dd_n), .ddr3_ADDR(dd_a),
-        .ddr3_DIN(dd_in), .ddr3_BE(dd_be), .ddr3_WE(dd_we), .ddr3_RD(dd_rd),
+        .ddr3_DIN(dd_in), .ddr3_BE(dd_be), .ddr3_LINE(dd_line), .ddr3_WE(dd_we), .ddr3_RD(dd_rd),
         .cartAvailable(1'b1), .romcopy_start(1'b0), .romcopy_size(size[26:0]), .ddDiskAvailable(1'b0),
         .ddIplAvailable(1'b0), .ddDevMode(1'b0), .hpsRTC(65'd0),
         .fb_room(fb_room), .fb_put(fb_put), .fb_adr(fb_adr), .fb_have(fb_have), .fb_data(fb_data), .fb_take(fb_take),
@@ -211,12 +211,12 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         .toPIF_enaSNAC(1'b0), .toPIF_dataSNAC(8'd0), .DISABLE_AI(1'b0), .DISABLE_AI_IRQ(1'b0),
         .sound_out_left(left), .sound_out_right(right), .SAVETYPE(3'd0), .CONTROLLERPAK(1'b0), .TRANSFERPAK(1'b0),
         .save(1'b0), .load(1'b0), .mounted(1'b0), .save_ack(1'b0), .save_write(1'b0), .save_addr(8'd0), .save_dataIn(16'd0),
-        .video_hsync(hsync), .video_vsync(vsync), .video_hblank(hblank), .video_vblank(vblank), .video_ce(vce),
+        .video_hsync(hsync), .video_vsync(vsync), .video_hblank(hblank), .video_vblank(vblank), .video_ce(vce), .video_interlace(upper),
         .video_r(rgb[23:16]), .video_g(rgb[15:8]), .video_b(rgb[7:0]));
 
     n64_mem mem (
         .clk1x(clk1x), .clk2x(clk2x), .rst(!run_2[1]),
-        .ddr3_busy(dd_busy), .ddr3_burstcnt(dd_n), .ddr3_addr(dd_a[24:0]), .ddr3_din(dd_in), .ddr3_be(dd_be),
+        .ddr3_busy(dd_busy), .ddr3_burstcnt(dd_n), .ddr3_addr(dd_a[24:0]), .ddr3_din(dd_in), .ddr3_be(dd_be), .ddr3_line(dd_line),
         .ddr3_we(dd_we), .ddr3_rd(dd_rd), .ddr3_dout(dd_out), .ddr3_dout_ready(dd_ready),
         .sdram_ena(sd_ena), .sdram_rnw(sd_rnw), .sdram_adr(sd_a), .sdram_be(sd_be), .sdram_datawrite(sd_w),
         .sdram_reqprocessed(sd_did), .sdram_done(sd_done), .sdram_dataread(sd_r),
@@ -229,6 +229,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         .x_wdata(x_wdata), .x_wmask(x_wmask), .x_rvalid(x_rvalid), .x_rdata(x_rdata));
 
     // ---- the picture, by way of the DDR3 to the HDMI port
+    wire         upper;                                 // of an interlaced picture, the field with the upper lines
     wire         p_have, p_we, p_take, p_got;
     wire [24:0]  p_adr;
     wire [1:0]   p_sel;
@@ -238,7 +239,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
 `else
     wire         pic_off = 1'b0;
 `endif
-    n64_pic pic (.clk(clkvid), .hblank(hblank), .vblank(vblank), .ce(vce && !pic_off), .rgb(rgb), .pclk(pclk), .prst(prst),
+    n64_pic pic (.clk(clkvid), .hblank(hblank), .vblank(vblank), .ce(vce && !pic_off), .rgb(rgb), .upper(upper), .pclk(pclk), .prst(prst),
         .p_have(p_have), .p_we(p_we), .p_adr(p_adr), .p_sel(p_sel), .p_dat(p_dat), .p_take(p_take), .p_got(p_got), .p_data(x_rdata),
         .pix(pix), .o_rgb(o_rgb), .o_de(o_de), .o_hs(o_hs), .o_vs(o_vs));
 

@@ -53,6 +53,7 @@ entity RDP is
       ddr3_DOUT            : in  std_logic_vector(63 downto 0);
       ddr3_DOUT_READY      : in  std_logic;
             
+      fifoout_Line         : out std_logic := '0';
       fifoout_Din          : out std_logic_vector(91 downto 0) := (others => '0'); -- 64bit data + 20 bit address + 8 byte enables
       fifoout_Wr           : out std_logic := '0';  
       fifoout_nearfull     : in  std_logic;   
@@ -282,7 +283,7 @@ architecture arch of RDP is
    -- Fill line
    signal stall_raster              : std_logic := '0';
    
-   signal fillWrite                 : std_logic;
+   signal fillWrite, fillWhole       : std_logic;
    signal fillBE                    : unsigned(7 downto 0);
    signal fillColor                 : unsigned(63 downto 0);
    signal fillAddr                  : unsigned(25 downto 0) := (others => '0');
@@ -892,6 +893,7 @@ begin
       
 
       fillWrite               => fillWrite,
+      fillWhole                => fillWhole,
       fillBE                  => fillBE,   
       fillColor               => fillColor,
       fillAddr                => fillAddr 
@@ -1210,6 +1212,7 @@ begin
       
          fifoOut_Wr   <= '0';
          fifoOut_Din  <= pixel64BE & pixel64Addr & pixel64data;
+         fifoout_Line <= fillWrite and fillWhole;
          
          if (fillWrite = '1') then
          
@@ -1367,6 +1370,12 @@ begin
                   
                when others => null;
             end case;
+            if (fillWhole = '1') then
+               pixel9BE <= x"F";
+               for i in 0 to 3 loop
+                  pixel9data(i * 8 + 7 downto i * 8) <= fillColor(56) & fillColor(56) & fillColor(40) & fillColor(40) & fillColor(24) & fillColor(24) & fillColor(8) & fillColor(8);
+               end loop;
+            end if;
             
          elsif (copyPixel = '1' and copyAddr(25 downto 23) = 0) then
          

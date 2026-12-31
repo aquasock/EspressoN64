@@ -26,6 +26,7 @@ module n64_mem (
     input  wire [24:0]  ddr3_addr,                      // 64-bit words
     input  wire [63:0]  ddr3_din,
     input  wire [7:0]   ddr3_be,
+    input  wire         ddr3_line,                      // a write's 8 bytes go to all four words of its 32
     input  wire         ddr3_we, ddr3_rd,
     output reg  [63:0]  ddr3_dout = 64'd0,
     output reg          ddr3_dout_ready = 1'b0,
@@ -101,11 +102,11 @@ module n64_mem (
 
     // ---- the queues
     localparam [2:0] SD = 3'b010;                       // 1000_0000, in 64-bit words
-    reg          c_put = 1'b0;                          // {we, 64-bit word, bytes, data}
-    reg  [99:0] c_in = 100'd0;
+    reg          c_put = 1'b0;                          // {the whole 32 bytes, we, 64-bit word, bytes, data}
+    reg  [100:0] c_in = 101'd0;
     wire         c_room, c_have, c_take;
-    wire [99:0] c_out;
-    async_queue #(.W(100), .N(4), .SPARE(3)) cq (
+    wire [100:0] c_out;
+    async_queue #(.W(101), .N(4), .SPARE(3)) cq (
         .wclk(clk2x), .put(c_put), .din(c_in), .room(c_room),
         .rclk(pclk), .rrst(prst), .have(c_have), .take(c_take), .dout(c_out));
     wire         r_have, r_room;
@@ -180,7 +181,7 @@ module n64_mem (
     assign x_wmask = o_msk;
     genvar g;
     generate for (g = 0; g < 4; g = g + 1) begin : lane
-        assign b_msk[8*g +: 8] = b_sel == g ? ~b_en : 8'hff;
+        assign b_msk[8*g +: 8] = b_sel == g ? ~b_en : p_have || !c_out[100] ? 8'hff : 8'h00;
     end endgenerate
 
     // ---- what the CPU has to be told. Writes to one line within four clocks are told of once, after the last
@@ -237,7 +238,7 @@ module n64_mem (
                 if (c_room) begin
                     if (ddr3_we) begin
                         c_put <= 1'b1;
-                        c_in <= {1'b1, 2'b00, ddr3_addr, ddr3_be, ddr3_din};
+                        c_in <= {ddr3_line, 1'b1, 2'b00, ddr3_addr, ddr3_be, ddr3_din};
                     end else if (fencing) begin
                         c_put <= 1'b1; fence_1 <= fence;
                         c_in <= {1'b1, MARK, 24'd0, 8'd0, 64'd0};

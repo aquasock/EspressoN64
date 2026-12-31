@@ -96,6 +96,7 @@ entity RDP_raster is
 
       fillWrite               : out std_logic := '0';
       fillBE                  : out unsigned(7 downto 0) := (others => '0');
+      fillWhole                : out std_logic := '0';     -- the same 8 bytes four times: a whole 32
       fillColor               : out unsigned(63 downto 0) := (others => '0');
       fillAddr                : out unsigned(25 downto 0) := (others => '0')
    );
@@ -1227,6 +1228,7 @@ begin
                   end if;
                
                   fillWrite      <= '1';
+                  fillWhole       <= '0';
                   fillAddr       <= calcPixelAddr;
                   fillColor      <= byteswap32(settings_fillcolor.color) & byteswap32(settings_fillcolor.color);
                   fillBE         <= (others => '1');
@@ -1264,6 +1266,12 @@ begin
                      when others => report "4 Bit Fill mode, RDP will crash" severity failure; 
                   end case;
                   
+                  if (calcPixelAddr(4 downto 0) = 0) then
+                     if (settings_colorImage.FB_size = SIZE_8BIT  and line_endX >= line_posX + 31) then fillWhole <= '1'; line_posX <= line_posX + 32; end if;
+                     if (settings_colorImage.FB_size = SIZE_16BIT and line_endX >= line_posX + 15) then fillWhole <= '1'; line_posX <= line_posX + 16; end if;
+                     if (settings_colorImage.FB_size = SIZE_32BIT and line_endX >= line_posX +  7) then fillWhole <= '1'; line_posX <= line_posX + 8;  end if;
+                  end if;
+
                   if (drawLineDone = '1') then
                      linestate <= LINEIDLE;
                      fillWrite <= '0';

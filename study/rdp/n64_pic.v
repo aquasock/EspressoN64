@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The console's picture on its way to the HDMI port, kept in the DDR3: 320x240 of 16 bits, every second
-// pixel of a field's 640, shown twice as large as 640x480. The console's fields come at another rate than
-// the port's, so there are three pictures: the one being shown, the last one whole and the one being
-// written. On the chip are a queue of 512 words going out and 16 lines coming in.
+// The console's picture on its way to the HDMI port, kept in the DDR3: fields of 640x240, 16 bits a pixel, shown
+// as 640x480. A field like the one before it is shown alone, each line twice; of an interlaced picture the last two
+// are shown, line by line. The console's fields come at another rate than the port's, so there are six places: for
+// the two being shown, the last two whole, the one being written and the next. On the chip are a queue of 512 words
+// going out and 12 lines coming in.
 //
-//   DDR3 byte 1800_0000, 1804_0000 and 1808_0000, 640 bytes a line, a pixel's low byte first
+//   DDR3 byte 1800_0000 and every 8_0000 after it, 1280 bytes a line, a pixel's low byte first
 //
 // Every field is written whole: what the console leaves out of a line or of the field is black. Until the
 // first one is there the port shows blue.
 `default_nettype none
 module n64_pic (
     // the console's picture
-    input  wire         clk, hblank, vblank, ce, input wire [23:0] rgb,
+    input  wire         clk, hblank, vblank, ce, input wire [23:0] rgb, input wire upper,    // upper: always 0 if not interlaced
     // to n64_mem.v's port on the controller, and the answers, in order
     input  wire         pclk, prst,
     output reg          p_have = 1'b0, output reg p_we = 1'b0, output reg [24:0] p_adr = 25'd0,  // 32 bytes each
@@ -22,43 +23,41 @@ module n64_pic (
     output wire [23:0]  o_rgb, output wire o_de, o_hs, o_vs
 );
     // ---- a field in, four pixels to a word
-    reg  [8:0]  ix9 = 9'd0;                     // pixels of the line so far, of 640 every second
-    reg         odd = 1'b0, seen = 1'b0, any = 1'b0, fill = 1'b0;
+    reg         seen = 1'b0, any = 1'b0, fill = 1'b0;
     reg  [1:0]  sub = 2'd0;
-    reg  [6:0]  pw = 7'd0;                      // the word in the line, and the line
+    reg  [7:0]  pw = 8'd0;                      // the word in the line, and the line
     reg  [7:0]  pl = 8'd0;
     reg         full = 1'b0, line_done = 1'b0;  // the field, the line has all its words
     reg  [47:0] sh = 48'd0;
     reg         put = 1'b0;
-    reg  [64:0] din = 65'd0;                    // {the field's first, data}
+    reg  [65:0] din = 66'd0;                    // {the upper field, the field's first, data}
     reg         near = 1'b0;
     wire [15:0] px = {rgb[23:19], rgb[15:10], rgb[7:3]};
-    wire        live = !hblank && !vblank && ce && !odd && !line_done && !full;
+    wire        live = !hblank && !vblank && ce && !line_done && !full;
     wire        pad = hblank && !vblank && seen && !line_done && !full;     // the rest of a short line
     wire        word = (live || pad) ? sub == 2'd3 : fill && !near;
     always @(posedge clk) begin
         put <= word;
-        din <= {pl == 0 && pw == 0, live ? {px, sh} : pad ? {16'd0, sh} : 64'd0};
+        din <= {upper, pl == 0 && pw == 0, live ? {px, sh} : pad ? {16'd0, sh} : 64'd0};
         if (live || pad) begin sh <= {live ? px : 16'd0, sh[47:16]}; sub <= sub + 1'b1; any <= 1'b1; end
         if (word) begin
-            pw <= pw == 7'd79 ? 7'd0 : pw + 1'b1;
-            if (pw == 7'd79) begin
+            pw <= pw == 8'd159 ? 8'd0 : pw + 1'b1;
+            if (pw == 8'd159) begin
                 line_done <= 1'b1;
                 if (pl == 8'd239) full <= 1'b1; else pl <= pl + 1'b1;
             end
         end
-        if (!hblank && !vblank && ce) begin odd <= !odd; seen <= 1'b1; end
-        if (hblank) odd <= 1'b0;
+        if (!hblank && !vblank && ce) seen <= 1'b1;
         if (hblank && (line_done || !seen)) begin line_done <= 1'b0; seen <= 1'b0; end
         // between two fields: the lines that did not come, then ready for the next
-        fill <= vblank && any && !full && !(word && pw == 7'd79 && pl == 8'd239);
-        if (vblank) begin odd <= 1'b0; seen <= 1'b0; line_done <= 1'b0; sub <= 2'd0; end
-        if (vblank && full) begin full <= 1'b0; any <= 1'b0; pl <= 8'd0; pw <= 7'd0; end
+        fill <= vblank && any && !full && !(word && pw == 8'd159 && pl == 8'd239);
+        if (vblank) begin seen <= 1'b0; line_done <= 1'b0; sub <= 2'd0; end
+        if (vblank && full) begin full <= 1'b0; any <= 1'b0; pl <= 8'd0; pw <= 8'd0; end
     end
 
     // ---- the queue out
     localparam integer N = 9;
-    (* no_rw_check, ram_style = "block" *) reg [64:0] q [0:(1<<N)-1];
+    (* no_rw_check, ram_style = "block" *) reg [65:0] q [0:(1<<N)-1];
     reg  [N:0]  w = 0, wg = 0, r = 0, rg = 0;
     (* async_reg = "true" *) reg [N:0] wg1 = 0, wg2 = 0, rg1 = 0, rg2 = 0;
     reg  [N:0]  rb = 0;
@@ -73,7 +72,7 @@ module n64_pic (
         if (put && now[N]) begin $display("the picture's queue ran over"); $finish; end
 `endif
     end
-    reg  [64:0] qd = 65'd0;
+    reg  [65:0] qd = 66'd0;
     reg         q_v = 1'b0;                     // qd is a word not yet used
     wire        q_use;
     // a run of them once 32 are there, so that a DDR3 row opened for one serves them all; a field is a whole number of runs
@@ -95,59 +94,71 @@ module n64_pic (
     end
 
     // ---- at the controller: words out, blocks in, one thing waiting at the port at most
-    reg  [1:0]  wbuf = 2'd0, whole = 2'd1, rbuf = 2'd1;     // being written, the last whole, being shown
+    reg  [2:0]  wbuf = 3'd0, last = 3'd1, prev = 3'd2;      // being written, the last whole, the one before
+    reg  [2:0]  rup = 3'd1, rlow = 3'd1, next = 3'd3;       // being shown: the even lines, the odd ones; one that is free
     reg         have = 1'b0;                                // there is a whole one
-    reg  [14:0] wa = 15'd0;                                 // the word of the picture
+    reg         w_up = 1'b0, l_up = 1'b0, both = 1'b0;      // it has the upper lines; so has the last; the last two are a pair
+    reg         lace = 1'b0;                                // a pair is being shown
+    reg  [15:0] wa = 16'd0;                                 // the word of the field
     reg         finished = 1'b0;
-    reg  [12:0] ra = 13'd0;                                 // the block of the picture asked for
-    reg  [7:0]  asked = 8'd240, back = 8'd0, shown = 8'd0;  // lines
-    reg  [4:0]  ab = 5'd0, bb = 5'd0;                       // blocks of the line asked for, come back
+    reg  [13:0] ra = 14'd0;                                 // the block of the field asked for
+    reg  [8:0]  asked = 9'd480, back = 9'd0, shown = 9'd0;  // lines
+    reg         all = 1'b1;                                 // the last of them is asked for
+    reg  [5:0]  ab = 6'd0, bb = 6'd0;                       // blocks of the line asked for, come back
+    reg  [8:0]  bp = 9'd0;                                  // where the next goes, of 12 lines' 480
     reg  [3:0]  way = 4'd0;                                 // blocks under way, or come back a clock ago: only ever too many
     reg         got = 1'b0;
     reg         was = 1'b0;                                 // reading, a clock ago: `room` is old
     (* async_reg = "true" *) reg [2:0] ns = 3'd0, ls = 3'd0;
-    reg         nf = 1'b0, ld = 1'b0, start = 1'b0;         // the port's frame, its line pair is over
+    reg         nf = 1'b0, ld = 1'b0, start = 1'b0;         // the port's frame, it is done with a line
     reg         room = 1'b0;
     wire        free = !p_have || p_take;
     // a run of either is not broken by the other
     assign      want = room && !was && !start && way <= 4'd4;
     assign      q_use = q_v && free && !finished && !reading;
     wire        r_use = reading && free;
-    wire        begin_now = start && !reading && way == 0 && !(p_have && !p_we) && asked == 8'd240;
-    wire [14:0] wa_now = qd[64] ? 15'd0 : wa;
+    wire        begin_now = start && !reading && way == 0 && !(p_have && !p_we) && all;
+    wire [15:0] wa_now = qd[64] ? 16'd0 : wa;
+    wire        r_end = ab == 6'd39;
+    wire [7:0]  used = 8'd1 << wbuf | 8'd1 << last | 8'd1 << prev | 8'd1 << rup | 8'd1 << rlow;
+    always @(posedge pclk) next <= !used[0] ? 3'd0 : !used[1] ? 3'd1 : !used[2] ? 3'd2 : !used[3] ? 3'd3 : !used[4] ? 3'd4 : 3'd5;
     always @(posedge pclk) begin
         ns <= {ns[1:0], nf}; ls <= {ls[1:0], ld};
         if (p_take) p_have <= 1'b0;
         if (q_use) begin
-            p_have <= 1'b1; p_we <= 1'b1; p_adr <= {8'h60, 2'd0, wbuf, wa_now[14:2]}; p_sel <= wa_now[1:0]; p_dat <= qd[63:0];
-            wa <= wa_now + 1'b1; finished <= wa_now == 15'd19199;
+            p_have <= 1'b1; p_we <= 1'b1; p_adr <= {8'h60, wbuf, wa_now[15:2]}; p_sel <= wa_now[1:0]; p_dat <= qd[63:0];
+            wa <= wa_now + 1'b1; finished <= wa_now == 16'd38399; if (qd[64]) w_up <= qd[65];
         end
         if (r_use) begin
-            p_have <= 1'b1; p_we <= 1'b0; p_adr <= {8'h60, 2'd0, rbuf, ra}; ra <= ra + 1'b1;
-            ab <= ab == 5'd19 ? 5'd0 : ab + 1'b1;
-            if (ab == 5'd19) asked <= asked + 1'b1;
+            p_have <= 1'b1; p_we <= 1'b0; p_adr <= {8'h60, asked[0] ? rlow : rup, ra};
+            ra <= r_end && lace && !asked[0] ? ra - 14'd39 : ra + 1'b1;     // the same line of the other field
+            ab <= r_end ? 6'd0 : ab + 1'b1;
+            if (r_end) begin asked <= asked + 1'b1; all <= asked == (lace ? 9'd479 : 9'd239); end
         end
         got <= p_got; way <= way + r_use - got;
         was <= reading;
         if (!reading) reading <= want && !q_v && !run && (turn || !(|there[N:5])); else if (r_use && &ra[1:0]) reading <= 1'b0;
-        if (p_got) begin bb <= bb == 5'd19 ? 5'd0 : bb + 1'b1; if (bb == 5'd19) back <= back + 1'b1; end
+        if (p_got) begin bp <= bp == 9'd479 ? 9'd0 : bp + 1'b1; bb <= bb == 6'd39 ? 6'd0 : bb + 1'b1; if (bb == 6'd39) back <= back + 1'b1; end
         if (ls[2] != ls[1]) shown <= shown + 1'b1;
-        room <= asked < 8'd240 && asked - shown < 8'd15;
+        room <= !all && asked - shown < 9'd11;
         if (ns[2] != ns[1]) start <= 1'b1;
         // the last word of a picture goes before any read of it, so it may be shown from here
         if (begin_now) begin
             start <= 1'b0;
-            if (have) begin rbuf <= whole; asked <= 8'd0; back <= 8'd0; shown <= 8'd0; ra <= 13'd0; room <= 1'b0; end
+            if (have) begin
+                rup <= both && !l_up ? prev : last; rlow <= both && l_up ? prev : last; lace <= both;
+                all <= 1'b0; asked <= 9'd0; back <= 9'd0; bp <= 9'd0; shown <= 9'd0; ra <= 14'd0; room <= 1'b0;
+            end
         end else if (finished) begin
-            finished <= 1'b0; whole <= wbuf; have <= 1'b1; wbuf <= 2'd3 - wbuf - rbuf;
+            finished <= 1'b0; last <= wbuf; prev <= last; have <= 1'b1; wbuf <= next; l_up <= w_up; both <= have && w_up != l_up;
         end
         if (prst) begin
-            p_have <= 1'b0; finished <= 1'b0; have <= 1'b0; asked <= 8'd240; way <= 4'd0; got <= 1'b0; ab <= 5'd0; bb <= 5'd0; room <= 1'b0; start <= 1'b0; reading <= 1'b0;
-            wbuf <= 2'd0; whole <= 2'd1; rbuf <= 2'd1;
+            p_have <= 1'b0; finished <= 1'b0; have <= 1'b0; all <= 1'b1; lace <= 1'b0; both <= 1'b0; way <= 4'd0; got <= 1'b0; ab <= 6'd0; bb <= 6'd0; room <= 1'b0; start <= 1'b0; reading <= 1'b0;
+            wbuf <= 3'd0; last <= 3'd1; prev <= 3'd2; rup <= 3'd1; rlow <= 3'd1;
         end
     end
     (* no_rw_check, ram_style = "block" *) reg [255:0] lines [0:511];
-    always @(posedge pclk) if (p_got) lines[{back[3:0], bb}] <= p_data;
+    always @(posedge pclk) if (p_got) lines[bp] <= p_data;
 
     // ---- the picture out
     reg  [9:0]   x = 10'd0, y = 10'd0;
@@ -158,17 +169,22 @@ module n64_pic (
     reg  [2:0]   de = 3'd0, hs = 3'd0, vs = 3'd0, in = 3'd0;
     (* async_reg = "true" *) reg [1:0] hv = 2'd0;
     reg          on = 1'b0;
+    (* async_reg = "true" *) reg [1:0] lp = 2'd0;
+    reg          pair = 1'b0;                               // this frame's lines are all different
+    reg  [8:0]   lb = 9'd0;                                 // where the line begins
     always @(posedge pix) begin
-        hv <= {hv[0], have};
+        hv <= {hv[0], have}; lp <= {lp[0], lace};
+        if (x == 10'd799 && y == 10'd522) pair <= lp[1];
         x <= x == 10'd799 ? 10'd0 : x + 1'b1;
         if (x == 10'd799) y <= y == 10'd524 ? 10'd0 : y + 1'b1;
         if (x == 10'd799 && y == 10'd480) begin nf <= !nf; on <= hv[1]; end
-        if (x == 10'd650 && y[0] && y < 10'd480) ld <= !ld;
+        if (x == 10'd650 && (y[0] || pair) && y < 10'd480) begin ld <= !ld; lb <= lb == 9'd440 ? 9'd0 : lb + 9'd40; end
+        if (y == 10'd522) lb <= 9'd0;
         de <= {de[1:0], x < 10'd640 && y < 10'd480};
         in <= {in[1:0], on};
         hs <= {hs[1:0], !(x >= 10'd656 && x < 10'd752)};
         vs <= {vs[1:0], !(y >= 10'd490 && y < 10'd492)};
-        la <= {y[4:1], x[9:5]}; s0 <= x[4:1]; s1 <= s0;
+        la <= lb + x[9:4]; s0 <= x[3:0]; s1 <= s0;
         lq <= lines[la];
         rd <= lq[16*s1 +: 16];
     end
@@ -176,10 +192,10 @@ module n64_pic (
     assign o_de = de[2], o_hs = hs[2], o_vs = vs[2];
 `ifdef SIM
     // a line is shown only once all of it is there
-    reg  [7:0]  back_x = 8'd0; reg started = 1'b0;
+    reg  [8:0]  back_x = 9'd0; reg started = 1'b0;
     always @(posedge pix) begin
         back_x <= back; if (x == 10'd799 && y == 10'd523) started <= on;
-        if (started && x == 10'd0 && y < 10'd480 && back_x <= y[8:1]) begin $display("the picture's line %0d came late", y[8:1]); $finish; end
+        if (started && x == 10'd0 && y < 10'd480 && back_x <= (pair ? y[8:0] : {1'b0, y[8:1]})) begin $display("the picture's line %0d came late", y); $finish; end
     end
 `endif
 endmodule
