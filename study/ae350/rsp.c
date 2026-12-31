@@ -6,7 +6,9 @@
 // The RDP's list goes where the game's program would put it, into the task's own buffer, and to the RDP a piece at a time while
 // the rest is made. The N64's CPU works on meanwhile. So no cache line that holds anything of its own may ever be written back:
 // the list's buffer is used from its first whole line to its last, and ram_save writes a part of a line past the cache.
-// A task that is asked to yield does not. It ends as done, which the N64's system takes for an end.
+// A graphics task that is asked to yield, by signal 0, does so within 32 commands: signals 1 and 2 and BREAK. It has a stack of its
+// own, which waits with all it knows until the N64 starts it again with the flag for that. What is in the RDP's list by then is
+// given to the RDP before, so that it works on under the sound.
 #include <stdint.h>
 #include <string.h>
 #include "a25.h"
@@ -42,7 +44,7 @@ typedef volatile uint32_t v32;
 enum { INVAL, WB, WBINVAL };
 volatile uint32_t trapped, trap_pc, trap_why, trap_ra, trap_val; static int sim, by_line; static uint32_t line[24] __attribute__((aligned(32)));
 static struct hle_t H; static uint32_t dmem[1024], imem[1024]; static unsigned reg, status;
-struct seen { uint32_t tasks[8], cycles[8], words, wraps, unknown, trouble; } seen;
+struct seen { uint32_t tasks[8], cycles[8], words, wraps, unknown, trouble, yields; } seen;
 
 // for the simulator only
 static void put(char c) { if (sim) __asm__ volatile("csrw 0x8c0, %0" :: "r"(c)); }
@@ -161,8 +163,23 @@ static void stall(uint32_t why) {
     for (;;) { paint(w); for (uint32_t t = CSRR("mcycle"); CSRR("mcycle") - t < 750000000; ) ; }
 }
 void caught(void) { stall(trap_why >> 31 ? 4 : 5); }    // from rsp.S
+// graphics on its own stack: gfx_go() is over when the list is made, or, with held set, when the N64 has asked for the RSP
+void stack_swap(uint32_t* from, uint32_t to);           // rsp.S
+#define GFX_STACK 0x5c280000u
+#define YIELD 0x80                                      // signal 0 in the RSP's status
+static uint32_t main_sp, gfx_sp; static int held, gfx_over;
+static void give(uint32_t* o);
+static void gfx_list(void);
+static void gfx_first(void) { gfx_list(); gfx_over = 1; stack_swap(&gfx_sp, main_sp); }
+static void gfx_go(void) { stack_swap(&main_sp, gfx_sp); held = !gfx_over; }
+static void gfx_yield(void) { if (!CHECK && W(0x2010) & YIELD) { flush(); stack_swap(&gfx_sp, main_sp); } }
+static void gfx_poll(uint32_t* o) { if (!CHECK && W(0x2010) & YIELD) { give(o); gfx_yield(); } }
+void HleProcessDlistList(void* u) {
+    uint32_t* s = (uint32_t*)GFX_STACK - 16; for (int i = 0; i < 16; i++) s[i] = 0; s[0] = (uint32_t)gfx_first;    // as stack_swap leaves it
+    gfx_sp = (uint32_t)s; gfx_over = 0; gfx_go();
+}
 static void rdp_reads(void) {                           // until it has read all it was given
-    uint32_t t = CSRR("mcycle"); while (W(0x300c) & 0x700) if (CSRR("mcycle") - t > 375000000) stall(1);
+    uint32_t t = CSRR("mcycle"); while (W(0x300c) & 0x700) { if (CSRR("mcycle") - t > 375000000) stall(1); if (W(0x2010) & YIELD) { gfx_yield(); t = CSRR("mcycle"); } }
     if (CHECK && going && (W(0x3008) != W(0x3004) || W(0x3004) != ((uint32_t)sent & 0xffffff))) stall(6);
 }
 static void give(uint32_t* o) {
@@ -188,13 +205,13 @@ static int kind_of(uint32_t data) {
     }
     return -1;
 }
-void HleProcessDlistList(void* u) {
+static void gfx_list(void) {
     static uint32_t data = 1; static int kind; uint32_t at = dmem[TASK_OUTPUT_BUFF / 4] & 0x7fffff, end = dmem[TASK_OUTPUT_BUFF_SIZE / 4], d = dmem[TASK_UCODE_DATA / 4] & 0x7fffff;
     if (d != data) { kind = kind_of(d); data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
     end &= 0xffffff; if (end <= at) end += at;           // where it ends, or how long it is
     lo = (uint32_t*)(RAM + ((at + 31) & ~31u)); hi = (uint32_t*)(RAM + (end & ~31u));
     if (kind < 0 || !at || end > 0x800000 || hi - lo < 2 * ROOM) { seen.unknown++; say("no graphics for this\n"); return; }
-    geo_kind = kind; rdp_reads(); W(0x300c) = 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send;
+    geo_kind = kind; rdp_reads(); W(0x300c) = 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send; geo_poll = gfx_poll;
     uint32_t wraps = seen.wraps, *first = lo, n = 0; give(lo + (n = geo_list(RAM, dmem[TASK_DATA_PTR / 4], lo, 1 << 24)));
     if (!CHECK) return;
     n = sent - lo; rdp_reads(); if (seen.wraps != wraps) return;       // what it began with is written over
@@ -264,13 +281,16 @@ int rsp(void) {
         if (CHECK) for (int i = 0x3f0; i < 0x400; i++) if (W(4 * i) != dmem[i]) { bad[0] = i; bad[1] = W(4 * i); stall(7); }
         int task = dmem[TASK_UCODE_BOOT_SIZE / 4] <= 0x1000, k = task ? dmem[TASK_TYPE / 4] & 7 : 0;
         if (!task) for (int i = 0; i < 1024; i++) { imem[i] = W(0x1000 + 4 * i); if (i < 0x3f0) dmem[i] = W(4 * i); }
-        status = 0; hle_execute(&H);
-        flush(); settle(); t = CSRR("mcycle") - t; seen.tasks[k]++; seen.cycles[k] += t;
+        status = 0;
+        if (k == 1 && dmem[TASK_FLAGS / 4] & 1) { if (held) gfx_go(); status = SP_STATUS_TASKDONE; }     // goes on with what it was at
+        else { if (k == 1) held = 0; hle_execute(&H); }
+        int yields = k == 1 && held;
+        flush(); settle(); t = CSRR("mcycle") - t; seen.tasks[k] += !yields; seen.cycles[k] += t; seen.yields += yields;
         if (CHECK && !(turns & 15) && sum() != sum0) stall(9);
         if (!sim) alarm(0);
         if (trapped) { say("trap "); num(trap_why); hex(trap_pc); say("\n"); trapped = 0; seen.trouble++; }
-        if (sim) { say("task "); num(k); num(t / 750); if (k == 1) num(seen.words); say("\n"); }
-        if (status & SP_STATUS_TASKDONE) W(0x2010) = 0x4000;
+        if (sim) { say(yields ? "yields " : "task "); num(k); num(t / 750); if (k == 1) num(seen.words); say("\n"); }
+        if (status & SP_STATUS_TASKDONE) W(0x2010) = yields ? 0x5000 : 0x4000;
         if (TRY && k == 1 && seen.tasks[1] == TRY) stall(3);
         W(0x4000) = 1; last_kind = k;
         if (WATCH) { program(turns & 3, 4); watched(); kept = 1; keep(); if (PLANT == 1 && seen.tasks[1] == 2) ((uint8_t*)&sum0)[1] ^= 0x5a; if (PLANT == 2 && seen.tasks[1] == 2) _start[3000] ^= 0x5500; }

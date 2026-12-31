@@ -13,7 +13,7 @@ typedef struct { float x, y, z, w, sx, sy, sz, iw, s, t, r, g, b, a; uint32_t cl
 static V vb[80];
 static float P[4][4], M[16][4][4], C[4][4], vs[3], vt[3], ld[9][3], lc[9][3], ln[9][3], ts, tt, fm, fo;     // fm, fo: how fog goes with depth
 static int sp, dirty, nl, texon, tile; static const V *flat;      /* the header's level and tile; whose colour all of a triangle has */ static uint32_t seg[16], mode, omh, oml, colours; static float sc[4];
-static uint8_t *R; static uint32_t *o, *oe, *o0; uint32_t geo_image[4], *geo_mark = (uint32_t *)~(uintptr_t)3, *(*geo_send)(uint32_t *);
+static uint8_t *R; static uint32_t *o, *oe, *o0; uint32_t geo_image[4], *geo_mark = (uint32_t *)~(uintptr_t)3, *(*geo_send)(uint32_t *); void (*geo_poll)(uint32_t *);
 // BIG: the memory as the console has it, a word's high byte first. 2: with the A25's DSP instructions, SWAP8 and SWAP16
 #if BIG == 2
 #include "a25.h"
@@ -169,6 +169,7 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
     memset(vb, 0, sizeof vb); unsigned left = 400000; pc &= 0x7fffff;
     while (left--) {
         if (o >= geo_mark) o = geo_send(o);
+        if (geo_poll && !(left & 31)) geo_poll(o);
         uint32_t a = W(pc), b = W(pc+4), op = a >> 24; pc += 8; N(geo_n.cmd++);
         if (op >= 0xe4 && op != 0xe6 && op != 0xe7 && op != 0xe8 && op != 0xe9 || op == 0xe2 || op == 0xe3) {     // the RDP's own
             if (geo_kind == 2 && (op == 0xe2 || op == 0xe3)) { int len = (a & 255) + 1; modes(op == 0xe3, 32 - ((a >> 8) & 255) - len, len, b); continue; }
