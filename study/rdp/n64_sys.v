@@ -24,7 +24,8 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
 `elsif SIM
     input  wire         u_have, u_we, input wire [24:0] u_adr, output wire u_take, u_got,
 `endif
-    input  wire         pix, output wire o_de, o_hs, o_vs, output wire [23:0] o_rgb,        // for dvi_tx, 25 MHz
+    input  wire         pix, output wire o_de, o_hs, o_vs, output wire [23:0] o_rgb,        // for the HDMI port, 25 MHz
+    output wire         snd,                            // pix: a sample more, of 48,000 a second
     output wire [15:0]  left, right
 );
     // ---- receive a byte
@@ -174,6 +175,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     wire         fence = 1'b0, nt_room = 1'b1, nt_put;
     wire [19:0]  nt_d;
 `endif
+    wire [15:0]  ai_l, ai_r; wire ai_t;                 // the sound at the game's own rate
     n64top n64 (
 `ifdef FULL_CPU
         .u_clk(pclk), .u_rst(prst), .u_have(u_have), .u_we(u_we), .u_adr(u_adr), .u_dat(u_dat), .u_msk(u_msk), .u_take(u_take), .u_got(u_got), .u_q(x_rdata),
@@ -209,7 +211,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         .MouseEvent(1'b0), .MouseLeft(1'b0), .MouseRight(1'b0), .MouseMiddle(1'b0), .MouseX(9'd0), .MouseY(9'd0),
         .KeyboardPS2Key(11'd0), .PIFCOMPARE(1'b0), .toPad_readySNAC(1'b0), .toPIF_timeoutSNAC(1'b0),
         .toPIF_enaSNAC(1'b0), .toPIF_dataSNAC(8'd0), .DISABLE_AI(1'b0), .DISABLE_AI_IRQ(1'b0),
-        .sound_out_left(left), .sound_out_right(right), .SAVETYPE(3'd0), .CONTROLLERPAK(1'b0), .TRANSFERPAK(1'b0),
+        .sound_out_left(ai_l), .sound_out_right(ai_r), .sound_tick(ai_t), .SAVETYPE(3'd0), .CONTROLLERPAK(1'b0), .TRANSFERPAK(1'b0),
         .save(1'b0), .load(1'b0), .mounted(1'b0), .save_ack(1'b0), .save_write(1'b0), .save_addr(8'd0), .save_dataIn(16'd0),
         .video_hsync(hsync), .video_vsync(vsync), .video_hblank(hblank), .video_vblank(vblank), .video_ce(vce), .video_interlace(upper),
         .video_r(rgb[23:16]), .video_g(rgb[15:8]), .video_b(rgb[7:0]));
@@ -239,6 +241,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
 `else
     wire         pic_off = 1'b0;
 `endif
+    n64_snd sound (.clk(clkvid), .tick(ai_t), .l(ai_l), .r(ai_r), .pix(pix), .left(left), .right(right), .snd(snd));
     n64_pic pic (.clk(clkvid), .hblank(hblank), .vblank(vblank), .ce(vce && !pic_off), .rgb(rgb), .upper(upper), .pclk(pclk), .prst(prst),
         .p_have(p_have), .p_we(p_we), .p_adr(p_adr), .p_sel(p_sel), .p_dat(p_dat), .p_take(p_take), .p_got(p_got), .p_data(x_rdata),
         .pix(pix), .o_rgb(o_rgb), .o_de(o_de), .o_hs(o_hs), .o_vs(o_vs));

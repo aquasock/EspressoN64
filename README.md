@@ -6,8 +6,8 @@ Super Mario 64 with its picture on HDMI. The image of `fpga/n64/` is too slow to
 demos at full speed, 29 new pictures a second. It used to stop within 40 s on a wrong byte from the
 DDR3; since the DDR3's training sets the read delay lower it ran three times for 50 s without one,
 and has not been run for longer. Six of [PeterLemon's test programs](https://github.com/PeterLemon/N64)
-run on it as they are. There is no sound yet, and the controller is the PC's keyboard,
-which has not been tried on the board.
+run on it as they are. Its sound comes over HDMI with the picture. The controller is the PC's
+keyboard, which has not been tried on the board.
 GPL-3.0-or-later, but for the parts `THIRD_PARTY.md` names; an FPGA image holds
 GPL-3.0-only code.
 
@@ -25,6 +25,8 @@ It starts from [MiSTer's N64 core](https://github.com/MiSTer-devel/N64_MiSTer)
   (whose `tools/core_file.py` makes the `.core`) and keeps what the cartridge prints.
 - `tools/play.py FILE.core CART.z64` loads both and plays with the PC's keyboard: arrows
   for the stick, X and C for A and B, Z, Enter for start, Q to end.
+- `rtl/hdmi/` sends the picture with sound over HDMI; `hdmi_sound.sv` there ties
+  [hdl-util's transmitter](https://github.com/hdl-util/hdmi) to the console's picture.
 - `rtl/gowin/` joins MiSTer's console to the board, `rtl/ddr3/` is the DDR3 controller,
   `boot/` the boot ROM and a small cartridge, `sim/` the simulations: `sys_build.sh`
   makes the board's system, `build.sh` MiSTer's console alone.
@@ -84,7 +86,8 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
 - `study/ae350/` is the console of `study/full/` with the AE350 in the place of the RSP and `study/rsp/setup.v`
   in front of the RDP. `ae350_rsp.v` says what the AE350 sees and where. `sim.sh` simulates it, with a
   bus master in the place of the AE350 and then with an RV32IMF processor (`soc_iss.cpp`) that runs the
-  AE350's own program. `build.sh SEED...` routes it, at 76% of the slots.
+  AE350's own program. `build.sh SEED...` routes it, at 78% of the slots; `hdmi.sh` makes `rtl/hdmi/` into plain
+  Verilog for it with yosys-slang.
   `pack.py` puts a program for the AE350 behind a cartridge, where its boot ROM finds it. `test.sh OUT.z64`
   makes the test of all its ways into the console, which passes on the board; `test.py` reads what it says. `trim.py` leaves the diagnostics out of the DDR3's logic, and `trim_test.sh` compares
   the training with and without them. `speed.sh OUT.z64 JOBS.pak` makes a cartridge that
@@ -120,6 +123,8 @@ They go on nextpnr as TinyVCMI patches it, after its `tools/nextpnr_reuse.patch`
   The picture for the HDMI port is in the DDR3, six fields of 640x240 with 16 bits a
   pixel, two of them woven when the game sends interlaced ones, with 12 lines on the chip
   (`n64_pic.v`; `pic_test.sh` tests it by itself, `shown.py` compares it with what was drawn).
+  `n64_snd.v` brings the game's sound to the 48 kHz of HDMI on straight lines between its samples;
+  `snd_test.sh` decodes what the HDMI port sends, picture and sound, and plants three faults.
   `play.sh new|old|mister FRAME.rdp...` counts the ticks it, the one before it and MiSTer's
   need for a frame, in simulation; `compare.py` says whether the first two leave the same
   memory. `record.c` keeps such frames from a cartridge of your own; none are here.
@@ -147,7 +152,9 @@ Super Mario 64 runs to its title screen, drawn as it should be. Texture filterin
 dithering (which `study/ae350/`'s image has), texture level of detail and the picture's filters are off, for their size.
 
 Clocks: the console on 24.5 MHz, which is also the picture's pixel clock (640x480 at
-58.4 Hz), the DDR3 at 312.5 MHz.
+58.4 Hz), the DDR3 at 312.5 MHz. In `study/ae350/` the console is on 48.684 MHz, 0.004% from a
+real one's 48.682, so games and their music have the right speed; its CPU is on 68.2 MHz and the
+picture on 25 MHz.
 
 Multipliers: 102 of them on 128 of the 298 sites were right in 4,785,156 rounds
 on the board (seed 1), and as late as Gowin's model says.

@@ -6,6 +6,7 @@
 | `rtl/ddr3/`, `fpga/n64/ddr3_boundary_check.py`, and the DDR3's pins, clocks and pads in `fpga/n64/top.v` and `top.cst` | [EspressoTang](https://github.com/aquasock/EspressoTang) at `e2d8907`, from [TinyVCMI](https://github.com/aquasock/TinyVCMI) | GPL-3.0-only |
 | `study/ae350/ahb_*.v` and the ties of the AE350 in `study/ae350/ae350_rsp.v` | EspressoTang at `e2d8907`, from TinyVCMI and TinyNES, changed here | GPL-3.0-only |
 | `rtl/gowin/dvi_tx.v` | TinyVCMI | GPL-3.0-only |
+| `rtl/hdmi/` but for `hdmi_sound.sv`, which is made here | [hdl-util/hdmi](https://github.com/hdl-util/hdmi), Copyright (c) 2019 Sameer Puri, through EspressoTang at `e2d8907`, which changed `hdmi.sv` for the pixel clock's timing | MIT, `rtl/hdmi/LICENSE-MIT` |
 | `fpga/nextpnr/`, changes to [nextpnr](https://github.com/YosysHQ/nextpnr) | made here | ISC, as nextpnr |
 | `fpga/apicula/`, a change to [Apicula](https://github.com/YosysHQ/apicula) | made here | MIT, as Apicula |
 

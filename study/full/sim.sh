@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); source "$r
 d=$root/build/full_sim; mkdir -p "$d/rtl"; r=$root/study/rdp
 if [[ ${ONLY:-} != v ]]; then
     cat "$r/RDP_fetch.vhd" "$r/RDP_FBread.vhd" >"$d/rtl/RDP_FBread.vhd"; python3 "$here/top.py" "$r/n64top.vhd" "$d/n64top.vhd"
-    rtl="$d/rtl/RDP_FBread.vhd"; for f in RDP DDR3Mux RDP_raster RDP_pipeline RDP_TexTile RDP_TexSingle RDP_raster_perspcorr; do rtl+=" $r/$f.vhd"; done
+    rtl="$d/rtl/RDP_FBread.vhd"; for f in AI RDP DDR3Mux RDP_raster RDP_pipeline RDP_TexTile RDP_TexSingle RDP_raster_perspcorr; do rtl+=" $r/$f.vhd"; done
     for f in "$root"/study/console/*.vhd "$root"/rtl/*.vhd; do [[ " $rtl" == */$(basename "$f")* ]] || rtl+=" $f"; done
     cd "$root/build/n64"; wd=wfull; f="--std=08 -frelaxed --workdir=$wd -P$wd"
     bash lib.sh $wd $rtl; ghdl -a $f "$here/cpu_tang.vhd"; ghdl -a $f "$d/n64top.vhd"
@@ -19,4 +19,4 @@ cd "$d"; cp "$root/build/pif.hex" .
 verilator --cc --build -j 4 -O3 -Wno-fatal -Wno-lint --prefix Vddr3_time --Mdir obj_t "$r/ddr3_time.v" "$root/rtl/ddr3/ddr3_ctl.v" >build_t.log 2>&1
 verilator --cc --exe --build -j 12 -O3 --x-assign 0 --x-initial 0 -Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN --no-assert -DSIM -DFULL_CPU --Mdir obj --top-module n64_sys \
     -CFLAGS "-O3 -march=native" -o "$d/sim" "$here/sim.vlt" "$here/sim.cpp" "$d/obj_t/libVddr3_time.a" -CFLAGS "-I$d/obj_t" n64top.v \
-    "$root/rtl/gowin/altera.v" "$r"/{n64_mem,n64_nine,n64_pic,n64_sys}.v "$here/cpu_port.v" "$root"/study/cpu/{cpu,core,fp,md,sys,l2}.v >build.log 2>&1 || { grep -i -A3 error build.log | head -20; exit 1; }
+    "$root/rtl/gowin/altera.v" "$r"/{n64_mem,n64_nine,n64_pic,n64_snd,n64_sys}.v "$here/cpu_port.v" "$root"/study/cpu/{cpu,core,fp,md,sys,l2}.v >build.log 2>&1 || { grep -i -A3 error build.log | head -20; exit 1; }

@@ -10,6 +10,7 @@ source "$root/tools/env.sh"; TINYVCMI=${TINYVCMI:-$root/../TinyVCMI}; export TIN
 if [[ ${ONLY:-} != pnr ]]; then
     rm -rf "$w/t"; mkdir "$w/t"; cd "$root"; cp -r fpga rtl boot sim tools measure study "$w/t/"; ln -s "$root/build" "$w/t/build"; (cd "$w/t"; patch -sp1 <"$root/study/console/clocks.patch")
     cd "$w/t"; cp study/console/*.vhd rtl/; python3 study/rdp/board.py "$w/t"; python3 "$root/study/full/board.py" "$w/t"; python3 "$here/board.py" "$w/t"; rm -rf "$w/untrimmed"; mkdir -p "$w/untrimmed/rtl"; cp -r rtl/ddr3 "$w/untrimmed/rtl/"; python3 "$here/trim.py" "$w/t"
+    bash "$here/hdmi.sh" "$w/t/hdmi_sound.v"
     sed -i 's/cpu rsp rdp vi n64_hdmi/"cpu=-W 500,6" rsp rdp vi n64_pic/; s/^\[\[ -n .*|| USE2X/USE2X/; s/WORK=ws/WORK=wstudyae350/' fpga/n64/build.sh
     [[ -n ${LAST:-} ]] && export REUSE=$LAST
     export OUT=$w/syn; RTL=$(ls "$w"/t/rtl/*.vhd); export RTL; bash fpga/n64/build.sh

@@ -190,6 +190,7 @@ entity n64top is
       DISABLE_AI_IRQ          : in  std_logic;
       sound_out_left          : out std_logic_vector(15 downto 0);
       sound_out_right         : out std_logic_vector(15 downto 0);
+      sound_tick              : out std_logic;
       
       -- save
       SAVETYPE                : in  std_logic_vector(2 downto 0); -- 0 -> None, 1 -> EEPROM4, 2 -> EEPROM16, 3 -> SRAM32, 4 -> SRAM96, 5 -> Flash
@@ -972,6 +973,7 @@ begin
       
       sound_out_left       => sound_out_left, 
       sound_out_right      => sound_out_right,
+      sound_tick           => sound_tick,
                            
       bus_addr             => bus_AI_addr,     
       bus_dataWrite        => bus_AI_dataWrite,
