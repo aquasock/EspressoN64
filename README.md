@@ -21,7 +21,7 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
 | GoldenEye 007 | the American version boots and plays its intro with picture and sound; it stops when a file is chosen in its menu, so it cannot be played yet |
-| Zelda: Ocarina of Time | the American version's (Rev 2) title scene, without a controller; it stopped at start at the title while the console had no memory for its saves, and has not been tried since |
+| Zelda: Ocarina of Time | the American version (Rev 2): its opening and Kokiri Forest, played, with a file made and saved; the background of Link's house is missing, as the 2D program that draws it (S2DEX) is not done yet |
 | Star Fox 64 | the American version (Rev 1), its first mission played by hand for ten minutes, at full speed with picture and sound |
 | Mario Kart 64 | the American version, played by hand for nine minutes, until it froze in the fourth race |
 | Super Smash Bros. | the American version, its opening, title and menus, and a match of four played by hand; it froze once in a match of its own demonstration |
@@ -29,7 +29,7 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Other games | **none has been tried** |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |
 | Menu, loading without a PC | by [EspressoTang](https://github.com/aquasock/EspressoTang)'s launcher, from its SD card |
-| Saves | EEPROM, SRAM and Flash, to be kept on that card: they work in simulation and **have not been tried on the board**; no Controller Pak |
+| Saves | EEPROM, SRAM and Flash, to be kept on that card: SRAM has reached the card from a game on the board, the others **have only been simulated**; no Controller Pak |
 
 ### The controller
 

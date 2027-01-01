@@ -80,7 +80,7 @@ def main():
             said += part
             if rom and b"N64 ready" in said:
                 begun = time.monotonic()
-                ser.write_timeout = 60
+                ser.write_timeout = 30 + len(rom) / 250_000      # it goes at 500 KB a second
                 if kind:
                     ser.write(settings)
                     while b"N64 set" not in said: said += ser.read(65536)
