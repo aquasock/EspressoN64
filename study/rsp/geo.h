@@ -5,7 +5,11 @@ struct geo_count { unsigned cmd, vtx, lit, tri, culled, rejected, clipped, drawn
 extern struct geo_count geo_n;
 extern int geo_kind, geo_nolight;           // 0 F3D, 1 F3DEX, 2 F3DEX2, 3 Perfect Dark's; Conker's lighting is its own; 4 S2DEX2, 5 S2DEX
 extern int geo_near;                        // what is nearer than the near plane is cut away; not by the programs with NoN in their names
-extern int (*geo_program)(uint32_t data);    // which of them has its data there, when a list goes on with another; less than 0: none that is known
+extern int geo_byw;                         // Zelda's program: how near something is goes by W
+extern int geo_204;                         // F3DEX2 2.04H: it lays the second kind of reflection on wrongly, and so do we
+extern int geo_early;                       // F3DEX before 1.0: no corners changed and no list left for another by distance, but shapes of four corners
+extern uint32_t geo_missed[8];              // the first commands that were passed over and would show: 1, the program, the command, its index, a byte each
+extern int (*geo_program)(uint32_t text, uint32_t data);     // which of them is there, when a list goes on with another; less than 0: none that is known
 unsigned geo_list(uint8_t *rdram, uint32_t list, uint32_t *out, unsigned words);
 // between two commands, once the list has reached geo_mark: geo_send takes what there is and says where to go on
 extern uint32_t *geo_mark, *(*geo_send)(uint32_t *o);

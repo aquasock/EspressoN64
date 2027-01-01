@@ -158,6 +158,7 @@ static void stall(uint32_t why) {
     w[0] = why; w[1] = probed; w[2] = trap_pc; w[3] = trap_why; w[4] = trap_ra; w[5] = trap_val; w[6] = sum0; w[7] = sum(); w[8] = seen.tasks[1]; w[9] = seen.tasks[2]; w[10] = turns; w[11] = seen.words;
     w[12] = (uint32_t)lo; w[13] = (uint32_t)hi; w[14] = (uint32_t)sent; w[15] = seen.wraps; w[16] = seen.unknown; w[17] = seen.trouble; w[18] = seen.cycles[1] / 750; w[19] = seen.cycles[2] / 750;
     for (int i = 0; i < 36; i++) w[20 + i] = st[i];
+    if (!CHECK) w[20 + 35] = geo_missed[0];              // the first command passed over
     if (why == 6 || why == 7) for (int i = 0; i < 8; i++) w[48 + i] = bad[i];
     paint(w);                                           // first without the console's registers: the way there may be what is stuck
     w[14] = W(0x3004); w[15] = W(0x3008); w[16] = W(0x300c); w[17] = W(0x2010);
@@ -199,26 +200,35 @@ static uint32_t* send(uint32_t* o) {
     geo_mark = mark(o); return o;
 }
 // which of the graphics programs: its data has its name in it, and NoN there if it draws what is nearer than the near plane
-static int kind_of(uint32_t data) {
-    geo_near = 1;
+static uint32_t crc(uint32_t text) {                    // of its first 4 KB, each word's low byte first, as GLideN64 has them in its list
+    uint32_t c = ~0u; for (int i = 0; i < 4096; i++) { c ^= RAM[((text + i) ^ 3) & 0x7fffff]; for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xedb88320 & -(c & 1)); } return ~c;
+}
+static int kind_of(uint32_t text, uint32_t data) {
+    // those that say RSP SW Version and do not cut at the near plane, which nothing in them tells: GLideN64's list, GBI.cpp; GoldenEye's and Perfect Dark's were tried
+    static const uint32_t far[] = { 0x16c3a775, 0x302bca09, 0x54c558ba, 0x77195a68 };      // Aero Fighters, GoldenEye, Pilotwings 64 and Blast Corps, Dark Rift
+    geo_near = 1; geo_byw = geo_early = geo_204 = 0;
     char t[0x800]; for (int i = 0; i < 0x800; i++) t[i] = RAM[(data + i) & 0x7fffff];
     for (int i = 0; i < 0x7c0; i++) {
-        if (!memcmp(t + i, "RSP SW Version", 14)) return 0;
+        if (!memcmp(t + i, "RSP SW Version", 14)) { uint32_t c = crc(text); for (int k = 0; k < 4; k++) if (c == far[k]) geo_near = 0; return 0; }
         if (!memcmp(t + i, "RSP Gfx", 7)) { for (int k = i + 7; k < i + 24; k++) if (!memcmp(t + k, "S2DEX", 5)) { for (; k < i + 60; k++) if (!memcmp(t + k, " 2.", 3)) return 4; return 5; } }    // "RSP Gfx ucode" or "RSP Gfx[Safe]"
         if (!memcmp(t + i, "RSP Gfx ucode ", 14)) { for (int k = i + 14; k < i + 40; k++) if (!memcmp(t + k, "NoN", 3)) geo_near = 0;
-            for (int k = i + 14; k < i + 60; k++) if (!memcmp(t + k, " 2.", 3)) return 2; return 1; }
+            geo_byw = !memcmp(t + i + 14, "F3DZEX", 6);
+            for (int k = i + 14; k < i + 60; k++) { if (!memcmp(t + k, " 2.", 3)) { geo_204 = t[k + 3] == '0' && t[k + 4] <= '4'; return 2; } if (!memcmp(t + k, " 0.9", 4)) geo_early = 1; } return 1; }
     }
-    return -1;
+    uint32_t c = crc(text); if (c == 0x1c4f7869) { geo_near = 0; return 3; }        // Perfect Dark's, which has no name
+    st[34] = c; return -1;
 }
 static void gfx_list(void) {
-    static uint32_t data = 1; static int kind, near; uint32_t at = dmem[TASK_OUTPUT_BUFF / 4] & 0x7fffff, end = dmem[TASK_OUTPUT_BUFF_SIZE / 4], d = dmem[TASK_UCODE_DATA / 4] & 0x7fffff;
-    if (d != data) { kind = kind_of(d); near = geo_near; data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
+    static uint32_t data = 1; static int kind, near, byw, early, v204; uint32_t at = dmem[TASK_OUTPUT_BUFF / 4] & 0x7fffff, end = dmem[TASK_OUTPUT_BUFF_SIZE / 4], d = dmem[TASK_UCODE_DATA / 4] & 0x7fffff, u = dmem[TASK_UCODE / 4] & 0x7fffff;
+    if (d != data) { kind = kind_of(u, d); near = geo_near; byw = geo_byw; early = geo_early; v204 = geo_204; data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
     end &= 0xffffff; if (end <= at) end += at;           // where it ends, or how long it is
     lo = (uint32_t*)(RAM + ((at + 31) & ~31u)); hi = (uint32_t*)(RAM + (end & ~31u));
     room = hi - lo < 2 * ROOM ? LITTLE : ROOM;           // Super Smash Bros.' title has 4 KB
-    if (kind < 0 || !at || end > 0x800000 || hi - lo < 2 * LITTLE) { seen.unknown++; say("no graphics for this\n"); return; }
-    geo_kind = kind; geo_near = near; geo_program = kind_of; rdp_reads(); W(0x300c) = 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send; geo_poll = gfx_poll;
+    if (kind < 0) stall(12);                            // with its sum, for it would draw nothing at all
+    if (!at || end > 0x800000 || hi - lo < 2 * LITTLE) { seen.unknown++; say("no graphics for this\n"); return; }
+    geo_kind = kind; geo_near = near; geo_byw = byw; geo_early = early; geo_204 = v204; geo_program = kind_of; rdp_reads(); W(0x300c) = 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send; geo_poll = gfx_poll;
     uint32_t wraps = seen.wraps, *first = lo, n = 0; give(lo + (n = geo_list(RAM, dmem[TASK_DATA_PTR / 4], lo, 1 << 24)));
+    static uint32_t told; while (sim && told < 8 && geo_missed[told]) { say("passed over "); hex(geo_missed[told++]); say("\n"); }
     if (!CHECK) return;
     n = sent - lo; rdp_reads(); if (seen.wraps != wraps) return;       // what it began with is written over
     static uint32_t *again = (uint32_t*)0x5d000000, *old = (uint32_t*)0x5d400000; static int last; flush(); W(0x8000) = 0; FENCE;

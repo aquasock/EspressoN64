@@ -26,6 +26,7 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Mario Kart 64 | the American version, played by hand for nine minutes, until it froze in the fourth race |
 | Super Smash Bros. | the American version, its opening, title and menus, and a match of four played by hand; it froze once in a match of its own demonstration |
 | Banjo-Kazooie | the American version's (Rev 1) opening and its menu; it froze once at the title after buttons were pressed, perhaps by the same fault as Mario Kart 64 |
+| Donkey Kong 64 | tried by the user, works well; in its intro Donkey Kong misses a vine, as on MiSTer |
 | Other games | **none has been tried** |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |
 | Menu, loading without a PC | by [EspressoTang](https://github.com/aquasock/EspressoTang)'s launcher, from its SD card |
@@ -123,7 +124,7 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
   for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
 - `study/ae350/sim.sh` simulates the whole console, and `study/ae350/vi_test.sh` after it checks every pixel
   of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same;
-  `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera, `near_test.sh` there what is too near to it, `light_test.sh` lights, reflections and matrices written over, `s2d_test.sh` the 2D program's backgrounds, against what the games' own programs make of them, and `own_test.sh` that triangles made by a game itself come through whole; `study/cpu/check.sh` checks the CPU against an interpreter with
+  `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera, `near_test.sh` there what is too near to it, `light_test.sh` lights, reflections and matrices written over, `s2d_test.sh` the 2D program's backgrounds, against what the games' own programs make of them, `cmd_test.sh` commands that few games use, for eight games' programs, and `own_test.sh` that triangles made by a game itself come through whole; `study/cpu/check.sh` checks the CPU against an interpreter with
   random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound.
   `study/rdp/wii_test.sh` checks the controller's reader against a simulated controller and finds four wrong readers;
   `study/ae350/pad_test.sh`, after `sim.sh`, has a cartridge ask the simulated console for it, and `save_test.sh` there has one
