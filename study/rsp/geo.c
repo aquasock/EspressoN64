@@ -12,7 +12,8 @@ struct geo_count geo_n; int geo_kind, geo_nolight, geo_near = 1; void (*geo_draw
 typedef struct { float x, y, z, w, sx, sy, sz, iw, s, t, r, g, b, a; uint32_t clip; } V;
 static V vb[80];
 static float P[4][4], M[16][4][4], C[4][4], vs[3], vt[3], ld[9][3], lc[9][3], ln[9][3], ts, tt, fm, fo;     // fm, fo: how fog goes with depth
-static int sp, dirty, nl, texon, tile; static const V *flat;      /* the header's level and tile; whose colour all of a triangle has */ static uint32_t seg[16], mode, omh, oml, colours; static float sc[4];
+static float look[2][3], ll[2][3];      // which ways a reflection's texture goes, S and T, and both in the model's space
+static int sp, dirty /* 1: C, 2: ln and ll */, nl, texon, tile; static const V *flat;      /* the header's level and tile; whose colour all of a triangle has */ static uint32_t seg[16], mode, omh, oml, colours; static float sc[4];
 static uint8_t *R; static uint32_t *o, *oe, *o0; uint32_t geo_image[4], *geo_mark = (uint32_t *)~(uintptr_t)3, *(*geo_send)(uint32_t *); void (*geo_poll)(uint32_t *);
 // BIG: the memory as the console has it, a word's high byte first. 2: with the A25's DSP instructions, SWAP8 and SWAP16
 #if BIG == 2
@@ -46,16 +47,17 @@ static void matrix(uint32_t p, int proj, int load, int push) {
     float m[4][4]; loadm(m, p);
     if (proj) { if (load) memcpy(P, m, 64); else mul(P, m, P); }
     else { if (push && sp < 15) { memcpy(M[sp+1], M[sp], 64); sp++; } if (load) memcpy(M[sp], m, 64); else mul(M[sp], m, M[sp]); }
-    dirty = 1;
+    dirty = 3;
 }
 static float rsqrt(float x) { union { float f; int32_t i; } u = { x }; u.i = 0x5f375a86 - (u.i >> 1); u.f *= 1.5f - .5f*x*u.f*u.f; u.f *= 1.5f - .5f*x*u.f*u.f; return u.f; }
+static void inward(float d[3], const float *w) {        // a direction into the model's space, to spare every normal a matrix
+    float v[3]; for (int k = 0; k < 3; k++) v[k] = M[sp][k][0]*w[0] + M[sp][k][1]*w[1] + M[sp][k][2]*w[2];
+    float q = v[0]*v[0] + v[1]*v[1] + v[2]*v[2]; q = q > 0 ? rsqrt(q) * (1.f/128) : 0; for (int k = 0; k < 3; k++) d[k] = v[k]*q;
+}
 static void update(void) {
-    mul(C, M[sp], P);
-    for (int i = 0; i < nl; i++) {      // the lights into the model's space, to spare every normal a matrix
-        float v[3]; for (int k = 0; k < 3; k++) v[k] = M[sp][k][0]*ld[i][0] + M[sp][k][1]*ld[i][1] + M[sp][k][2]*ld[i][2];
-        float q = v[0]*v[0] + v[1]*v[1] + v[2]*v[2]; q = q > 0 ? rsqrt(q) * (1.f/128) : 0; for (int k = 0; k < 3; k++) ln[i][k] = v[k]*q;
-    }
-    dirty = 0;
+    if (dirty & 1) mul(C, M[sp], P);
+    for (int i = 0; i < nl; i++) inward(ln[i], ld[i]);
+    inward(ll[0], look[0]); inward(ll[1], look[1]); dirty = 0;
 }
 static inline void project(V *v) {
     float iw = 1.f / v->w; v->iw = iw; v->sx = vt[0] + v->x*iw*vs[0]; v->sy = vt[1] - v->y*iw*vs[1]; v->sz = vt[2] + v->z*iw*vs[2];
@@ -74,7 +76,7 @@ static void vertices(uint32_t p, int n, int at) {
             float nx = (int8_t)(c >> 24), ny = (int8_t)(c >> 16), nz = (int8_t)(c >> 8), r = lc[nl][0], g = lc[nl][1], bl = lc[nl][2]; N(geo_n.lit++);
             for (int i = 0; i < nl; i++) { float d = nx*ln[i][0] + ny*ln[i][1] + nz*ln[i][2]; if (d > 0) { r += d*lc[i][0]; g += d*lc[i][1]; bl += d*lc[i][2]; } }
             v->r = r > 255 ? 255 : r; v->g = g > 255 ? 255 : g; v->b = bl > 255 ? 255 : bl;
-            if (gen) { v->s = (nx*M[sp][0][0] + ny*M[sp][1][0] + nz*M[sp][2][0])*ts*4; v->t = (nx*M[sp][0][1] + ny*M[sp][1][1] + nz*M[sp][2][1])*tt*4; }
+            if (gen) { v->s = (16384 + (nx*ll[0][0] + ny*ll[0][1] + nz*ll[0][2])*16256)*ts; v->t = (16384 + (nx*ll[1][0] + ny*ll[1][1] + nz*ll[1][2])*16256)*tt; }     // 127/128 is the RSP's one
         } else { v->r = c >> 24; v->g = (c >> 16) & 255; v->b = (c >> 8) & 255; }
         float w = v->w; v->clip = (v->x < -w) | (v->x > w) << 1 | (v->y < -w) << 2 | (v->y > w) << 3 | (w < .01f || geo_near && v->z < -w) << 4 | (v->z > w) << 5
             | (v->x < -2*w || v->x > 2*w || v->y < -2*w || v->y > 2*w) << 6;
@@ -164,11 +166,22 @@ static void viewport(uint32_t p) {
 }
 static void light(int i, uint32_t p) {
     if ((unsigned)i > 8) return; uint32_t c = W(p), d = W(p+8);
-    lc[i][0] = c >> 24; lc[i][1] = (c >> 16) & 255; lc[i][2] = (c >> 8) & 255; ld[i][0] = (int8_t)(d >> 24); ld[i][1] = (int8_t)(d >> 16); ld[i][2] = (int8_t)(d >> 8); dirty = 1;
+    lc[i][0] = c >> 24; lc[i][1] = (c >> 16) & 255; lc[i][2] = (c >> 8) & 255; ld[i][0] = (int8_t)(d >> 24); ld[i][1] = (int8_t)(d >> 16); ld[i][2] = (int8_t)(d >> 8); dirty |= 2;
+}
+// one light's colour, or the ambient one's behind them: the same word comes twice, 4 bytes apart
+static void colour(uint32_t at, uint32_t size, uint32_t c) {
+    uint32_t i = at / size; if (i > 8 || at % size) return; lc[i][0] = c >> 24; lc[i][1] = (c >> 16) & 255; lc[i][2] = (c >> 8) & 255;
+}
+static void lookat(int i, uint32_t p) { uint32_t d = W(p+8); look[i][0] = (int8_t)(d >> 24); look[i][1] = (int8_t)(d >> 16); look[i][2] = (int8_t)(d >> 8); dirty |= 2; }
+// two entries of the product of the matrices written over, their whole parts or, 32 bytes on, their fractions: it stays until the next matrix
+static void insert(uint32_t at, uint32_t v) {
+    if (at > 60) return; float *c = &C[0][0] + (at & 28) / 2;
+    for (int k = 0; k < 2; k++, v <<= 16) { uint32_t x = fx(c[k]); x = at & 32 ? (x & 0xffff0000) | v >> 16 : (v & 0xffff0000) | (x & 0xffff); c[k] = (int32_t)x * (1.f/65536); }
 }
 unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
-    uint32_t st[32]; int d = 0; R = rdram; o = o0 = out; oe = out + words; sp = 0; memset(seg, 0, sizeof seg); mode = 0; nl = 1; texon = 1; tile = 0; fm = fo = 0; ts = tt = 1.f/64; dirty = 1; sc[0] = sc[1] = 0; sc[2] = 320; sc[3] = 240; omh = oml = 0;
-    memset(vb, 0, sizeof vb); unsigned left = 400000; pc &= 0x7fffff;
+    uint32_t st[32]; int d = 0; R = rdram; o = o0 = out; oe = out + words; sp = 0; memset(seg, 0, sizeof seg); mode = 0; nl = 1; texon = 1; tile = 0; fm = fo = 0; ts = tt = 1.f/64; dirty = 3; sc[0] = sc[1] = 0; sc[2] = 320; sc[3] = 240; omh = oml = 0;
+    memset(vb, 0, sizeof vb); memset(look, 0, sizeof look); if (geo_kind != 2) look[0][1] = look[1][0] = 127;     // what the programs start with: the older ones have S go up and T sideways
+    unsigned left = 400000; pc &= 0x7fffff;
     while (left--) {
         if (o >= geo_mark) o = geo_send(o);
         if (geo_poll && !(left & 31)) geo_poll(o);
@@ -196,17 +209,18 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
             case 5: tri((a >> 17) & 127, (a >> 9) & 127, (a >> 1) & 127); break;
             case 6: case 7: tri((a >> 17) & 127, (a >> 9) & 127, (a >> 1) & 127); tri((b >> 17) & 127, (b >> 9) & 127, (b >> 1) & 127); break;
             case 0xd7: ts = (b >> 16)*(1.f/65536); tt = (b & 0xffff)*(1.f/65536); texon = (a >> 1 & 127) != 0; tile = a >> 8 & 63; break;
-            case 0xd8: sp -= b / 64; if (sp < 0) sp = 0; dirty = 1; break;
+            case 0xd8: sp -= b / 64; if (sp < 0) sp = 0; dirty = 3; break;
             case 0xd9: mode = (mode & a & 0xffffff) | b; break;
             case 0xda: { int m = (a & 255) ^ 1; matrix(phys(b), m & 4, m & 2, m & 1); break; }
-            case 0xdb: { int i = (a >> 16) & 255; if (i == 6) seg[((a & 0xffff) >> 2) & 15] = b & 0xffffff; else if (i == 8) { fm = (int16_t)(b >> 16); fo = (int16_t)b; } else if (i == 2) { nl = b / 24; if (nl > 8) nl = 8; dirty = 1; } break; }
-            case 0xdc: if ((a & 255) == 8) viewport(phys(b)); else if ((a & 255) == 10) light((int)((a >> 8 & 255)*8)/24 - 2, phys(b)); break;
+            case 0xdb: { int i = (a >> 16) & 255; if (i == 6) seg[((a & 0xffff) >> 2) & 15] = b & 0xffffff; else if (i == 8) { fm = (int16_t)(b >> 16); fo = (int16_t)b; } else if (i == 2) { nl = b / 24; if (nl > 8) nl = 8; dirty |= 2; } else if (i == 10) colour(a & 0xffff, 24, b); else if (!i) insert(a & 0xffff, b); break; }
+            case 0xd5: if (dirty & 1) update(); break;       // the product now, for what is written over it
+            case 0xdc: if ((a & 255) == 8) viewport(phys(b)); else if ((a & 255) == 10) { int i = (int)((a >> 8 & 255)*8)/24; if (i < 2) lookat(i, phys(b)); else light(i - 2, phys(b)); } break;
             case 0xde: if (!((a >> 16) & 1) && d < 32) st[d++] = pc; pc = phys(b); break;
             case 0xdf: if (!d) return o - o0; pc = st[--d]; break;
             default: if (op >= 0x10 && op < 0x20) { uint64_t x = (uint64_t)a << 32 | b; for (int i = 0; i < 4; i++, x >>= 15) if (x & 0x7fff) tri(x & 31, x >> 5 & 31, x >> 10 & 31); }
         } else switch (op) {
             case 1: { int m = (a >> 16) & 255; matrix(phys(b), m & 1, m & 2, m & 4); break; }
-            case 3: { int i = (a >> 16) & 255; if (i == 0x80) viewport(phys(b)); else if (i >= 0x86 && i <= 0x94) light((i - 0x86) / 2, phys(b)); break; }
+            case 3: { int i = (a >> 16) & 255; if (i == 0x80) viewport(phys(b)); else if (i == 0x82 || i == 0x84) lookat(i == 0x82, phys(b)); else if (i >= 0x86 && i <= 0x94) light((i - 0x86) / 2, phys(b)); break; }
             case 4: if (geo_kind == 1) vertices(phys(b), (a >> 10) & 63, (a >> 17) & 127); else vertices(phys(b), ((a >> 20) & 15) + 1, (a >> 16) & 15); break;
             case 6: if (!((a >> 16) & 1) && d < 32) st[d++] = pc; pc = phys(b); break;
             case 7: colours = phys(b); break;
@@ -218,8 +232,8 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
             case 0xb8: if (!d) return o - o0; pc = st[--d]; break;
             case 0xb9: case 0xba: modes(op == 0xba, (a >> 8) & 255, a & 255, b); break;
             case 0xbb: ts = (b >> 16)*(1.f/65536); tt = (b & 0xffff)*(1.f/65536); texon = a & 1; tile = a >> 8 & 63; break;
-            case 0xbc: { int i = a & 255; if (i == 6) seg[(a >> 10) & 15] = b & 0xffffff; else if (i == 8) { fm = (int16_t)(b >> 16); fo = (int16_t)b; } else if (i == 2) { nl = (int)((b - 0x80000000u) >> 5) - 1; if (nl < 0) nl = 0; if (nl > 8) nl = 8; dirty = 1; } break; }
-            case 0xbd: if (sp) sp--; dirty = 1; break;
+            case 0xbc: { int i = a & 255; if (i == 6) seg[(a >> 10) & 15] = b & 0xffffff; else if (i == 8) { fm = (int16_t)(b >> 16); fo = (int16_t)b; } else if (i == 2) { nl = (int)((b - 0x80000000u) >> 5) - 1; if (nl < 0) nl = 0; if (nl > 8) nl = 8; dirty |= 2; } else if (i == 10) colour((a >> 8) & 0xffff, 32, b); else if (!i) { if (dirty & 1) update(); insert((a >> 8) & 0xffff, b); } break; }
+            case 0xbd: if (sp) sp--; dirty = 3; break;
             case 0xbf: { int k = geo_kind == 1 ? 2 : 10; tri((b >> 16 & 255)/k, (b >> 8 & 255)/k, (b & 255)/k); break; }
         }
     }
