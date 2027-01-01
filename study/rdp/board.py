@@ -17,7 +17,7 @@ def sub(s, a, b):
 
 open(t+'/rtl/RDP_FBread.vhd','w').write(open(T+'RDP_fetch.vhd').read()+open(T+'RDP_FBread.vhd').read())
 for f in ('AI','VI_linefetch','VI_outProcess','RDP','DDR3Mux','RDP_raster','RDP_pipeline','RDP_TexTile','RDP_TexSingle','RDP_raster_perspcorr','n64top'): open(f'{t}/rtl/{f}.vhd','w').write(open(f'{T}{f}.vhd').read())
-for f in ('n64_mem','n64_nine','n64_pic','n64_snd','wii_pad'): open(f'{t}/rtl/gowin/{f}.v','w').write(open(f'{T}{f}.v').read())
+for f in ('n64_mem','n64_nine','n64_pic','n64_snd','n64_save','wii_pad'): open(f'{t}/rtl/gowin/{f}.v','w').write(open(f'{T}{f}.v').read())
 s=open(T+'n64_sys.v').read()
 s=re.sub(r"    sdram_chip chip \(.*?\);\n","    assign sdr_ras = m_ras, sdr_cas = m_cas, sdr_we = m_we, sdr_ba = m_ba, sdr_a = m_a, sdr_dqm = m_dqm, sdr_o = m_out, sdr_oe = m_oe, m_in = sdr_i;\n",s)
 s=sub(s,"#(.INIT(100)) nine","#(.INIT(15600)) nine")
@@ -33,7 +33,7 @@ s=sub(s,"    wire hblank, vblank, vce;\n","    wire o_de, o_hs, o_vs;\n    wire 
 s=sub(s,".hblank(hblank), .vblank(vblank), .vce(vce), .rgb(rgb),",".hblank(), .vblank(), .vce(), .rgb(), .pix(pix), .o_rgb(o_rgb), .o_de(o_de), .o_hs(o_hs), .o_vs(o_vs),")
 open(t+'/fpga/n64/top.v','w').write(s)
 open(t+'/fpga/n64/top.cst','a').write('\n'+open(T+'sdram.cst').read()+open(T+'wii.cst').read())
-s=open(t+'/fpga/n64/build.sh').read(); s=sub(s,"$root/rtl/gowin/n64_mem.v","$root/rtl/gowin/n64_mem.v $root/rtl/gowin/n64_nine.v $root/rtl/gowin/n64_pic.v $root/rtl/gowin/n64_snd.v $root/rtl/gowin/wii_pad.v"); s=sub(s," $root/rtl/gowin/n64_hdmi.v",""); s=sub(s,"*n64_mem*","*n64_mem* *n64_nine* *nine_queue*"); open(t+'/fpga/n64/build.sh','w').write(s)
+s=open(t+'/fpga/n64/build.sh').read(); s=sub(s,"$root/rtl/gowin/n64_mem.v","$root/rtl/gowin/n64_mem.v $root/rtl/gowin/n64_nine.v $root/rtl/gowin/n64_pic.v $root/rtl/gowin/n64_snd.v $root/rtl/gowin/wii_pad.v $root/rtl/gowin/n64_save.v"); s=sub(s," $root/rtl/gowin/n64_hdmi.v",""); s=sub(s,"*n64_mem*","*n64_mem* *n64_nine* *nine_queue*"); open(t+'/fpga/n64/build.sh','w').write(s)
 s=open(t+'/sim/elab.sh').read(); s=sub(s,"../../rtl/n64top.vhd","$root/rtl/n64top.vhd"); open(t+'/sim/elab.sh','w').write(s)
 open(t+'/rtl/ddr3/rd_check.v','w').write(open(T+'rd_check.v').read())
 subprocess.run(['patch','-sp1','-i',T+'train.patch'],cwd=t,check=True)

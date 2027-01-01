@@ -1,0 +1,455 @@
+# What each cartridge saves in, by its number, at 3Bh of the game, whose fourth letter is the country, _ for all others: launcher_file.py puts this into n64.program.
+# A game that is not here is given 32 KB of SRAM: one that saves in another way finds nothing, and none reads what was left in the memory.
+# From N64-database.txt of MiSTer's N64 core (GPL-3.0), and for games that it has not, or as saving nothing, mupen64plus.ini of
+# mupen64plus-core (GPL-2.0-or-later). NED is two hacks' number.
+BPY_ eeprom512 Pyoro 64
+CDZ_ sram96k   Dezaemon 3D
+CFZ_ sram32k   F-Zero X (USA)
+CLB_ eeprom512 Mario Party (USA)
+CMD_ none      Nintendo 64 Modem
+CP2_ flash128k Pocket Monsters Stadium 2
+CPS_ sram32k   Pocket Monsters Stadium
+CZL_ sram32k   The Legend of Zelda - Ocarina of Time
+N22_ none      Ready 2 Rumble Boxing - Round 2
+N2M_ none      Madden Football 2002
+N2P_ none      Rampage 2 - Universal Tour
+N2V_ none      Chameleon Twist 2
+N32_ none      Army Men - Sarge's Heroes 2
+N3D_ eeprom2k  Doraemon 3: Nobita no Machi SOS!
+N3HJ sram32k   Ganbare! Nippon! Olympics 2000
+N3H_ none      International Track & Field 2000 [Summer Games]
+N3P_ none      Triple Play 2000
+N3T_ none      Tony Hawk's Pro Skater 3
+N4W_ eeprom512 40 Winks
+N64_ none      Kira to Kaiketsu! 64 Tanteidan
+N7I_ none      FIFA Soccer 64 [FIFA 64]
+N8I_ none      FIFA - Road to World Cup 98 [World Cup e no Michi]
+N8M_ none      Madden Football 64
+N8W_ none      World Cup '98
+N9B_ none      NBA Live '99
+N9C_ none      Nascar '99
+N9F_ none      FIFA 99
+N9H_ none      NHL '99
+N9M_ none      Madden Football '99
+NA2_ sram32k   Virtual Pro Wrestling 2
+NAB_ eeprom512 Air Boarder 64
+NAC_ none      Army Men - Air Combat
+NAD_ eeprom512 Worms Armageddon
+NAF_ flash128k Doubutsu no Mori [Animal Forest]
+NAG_ eeprom512 AeroGauge
+NAH_ none      Asteroids Hyper 64
+NAI_ none      Midway's Greatest Arcade Hits Volume 1
+NAL_ sram32k   Super Smash Bros. [Nintendo All-Star! Dairantou Smash Brothers]
+NAM_ none      Army Men - Sarge's Heroes
+NAR_ none      Armorines - Project S.W.A.R.M.
+NAS_ none      All-Star Baseball 2001
+NAYE sram32k   Aidyn Chronicles - The First Mage
+NAY_ sram32k   Aidyn Chronicles - The First Mage
+NB2_ none      NBA In the Zone '99 [NBA Pro '99]
+NB3_ none      Bust-A-Move '99 [Bust-A-Move 3 DX]
+NB4_ none      Bass Masters 2000
+NB5_ sram32k   Biohazard
+NB6_ eeprom512 Super B-Daman: Battle Phoenix 64
+NB7_ eeprom2k  Banjo-Tooie [Banjo to Kazooie no Daiboken 2]
+NB8_ none      Beetle Adventure Racing
+NB9_ none      NBA Jam '99
+NBA_ none      NBA In the Zone '98 [NBA Pro '98]
+NBC_ eeprom512 Blast Corps
+NBD_ eeprom512 Bomberman Hero [Mirian Ojo o Sukue!]
+NBE_ none      All-Star Baseball 2000
+NBF_ none      Bio F.R.E.A.K.S.
+NBH_ eeprom512 Body Harvest
+NBI_ none      NFL Blitz 2000
+NBJ_ none      Bakushou Jinsei 64 - Mezase! Resort Ou
+NBK_ eeprom512 Banjo-Kazooie [Banjo to Kazooie no Daiboken]
+NBL_ none      Buck Bumble
+NBM_ eeprom512 Bomberman 64 [Baku Bomberman]
+NBN_ eeprom512 Bakuretsu Muteki Bangaioh
+NBO_ none      Bottom of the 9th
+NBP_ none      Blues Brothers 2000
+NBQ_ none      Battletanx - Global Assault
+NBR_ none      Milo's Astro Lanes
+NBS_ none      All-Star Baseball '99
+NBU_ none      Bust-A-Move 2 - Arcade Edition
+NBV_ eeprom512 Bomberman 64: The Second Attack! [Baku Bomberman 2]
+NBW_ none      Super Bowling
+NBX_ none      Battletanx
+NBY_ none      Bug's Life, A
+NBZ_ none      NFL Blitz
+NC2_ none      Clay Fighter - Sculptor's Cut
+NCB_ none      Charlie Blast's Territory
+NCC_ flash128k Command & Conquer
+NCD_ none      Carmageddon 64
+NCE_ none      Nuclear Strike 64
+NCF_ none      Clay Fighter 63 1/3
+NCG_ eeprom512 Choro Q 64 II - Hacha Mecha Grand Prix Race
+NCH_ eeprom512 Chopper Attack
+NCK_ flash128k NBA Courtside 2 featuring Kobe Bryant
+NCL_ none      California Speed
+NCO_ none      Jeremy McGrath Supercross 2000
+NCR_ eeprom512 Penny Racers [Choro Q 64]
+NCS_ none      S.C.A.R.S.
+NCT_ eeprom512 Chameleon Twist
+NCU_ eeprom512 Cruis'n USA
+NCW_ eeprom2k  Cruis'n World
+NCX_ eeprom512 Custom Robo
+NCY_ none      South Park - Chef's Luv Shack
+NCZ_ eeprom2k  Custom Robo V2
+ND2_ eeprom2k  Doraemon 2: Nobita to Hikari no Shinden
+ND3J eeprom2k  Akumajou Dracula Mokushiroku
+ND3_ none      Castlevania
+ND4J eeprom2k  Akumajou Dracula Mokushiroku Gaiden: Legend of Cornell
+ND4_ none      Castlevania - Legacy of Darkness
+NDA_ flash128k Derby Stallion 64
+NDC_ none      SD Hiryuu no Ken Densetsu
+NDE_ none      Destruction Derby 64
+NDF_ none      Dance Dance Revolution - Disney Dancing Museum
+NDH_ none      Dual Heroes
+NDKJ eeprom512 Space Dynamites
+NDK_ none      Dark Rift [Space Dynamites]
+NDM_ none      Doom 64
+NDN_ none      Duke Nukem 64
+NDO_ eeprom2k  Donkey Kong 64
+NDP_ flash128k Dinosaur Planet
+NDQ_ none      Disney's Donald Duck - Goin' Quackers [Quack Attack]
+NDR_ eeprom512 Doraemon: Nobita to 3tsu no Seireiseki
+NDS_ none      J.League Dynamite Soccer 64
+NDT_ none      South Park
+NDU_ eeprom512 Duck Dodgers starring Daffy Duck
+NDW_ none      Daikatana, John Romero's
+NDY_ eeprom512 Diddy Kong Racing
+NDZ_ none      Duke Nukem - Zero Hour
+NEA_ eeprom512 PGA European Tour
+NED_ eeprom2k  Mario Kart 64 - Amped Up, and Super Mario Star Road
+NEG_ none      Extreme-G
+NEL_ none      Sesame Street - Elmo's Letter Adventure
+NEN_ none      Sesame Street - Elmo's Number Journey
+NEP_ eeprom2k  Star Wars Episode I - Racer (USA)
+NER_ eeprom512 Aero Fighters Assault [Sonic Wings Assault]
+NET_ none      Quest 64 [Eltale Monsters, Holy Magic Century]
+NEV_ eeprom2k  Neon Genesis Evangelion
+NF2_ eeprom512 F-1 World Grand Prix II
+NF9_ none      Fox Sports College Hoops '99
+NFB_ none      NFL Blitz 2001
+NFD_ none      Flying Dragon
+NFF_ none      Fighting Force 64
+NFG_ eeprom512 Fighter Destiny 2
+NFH_ eeprom512 In-Fisherman Bass Hunter 64
+NFL_ none      Madden Football 2001
+NFO_ none      Forsaken 64
+NFQ_ none      Razor Freestyle Scooter
+NFR_ none      F-1 Racing Championship
+NFS_ none      Famista 64
+NFU_ eeprom2k  Conker's Bad Fur Day
+NFW_ eeprom512 F-1 World Grand Prix
+NFX_ eeprom512 Star Fox 64 [Lylat Wars]
+NFY_ eeprom512 Kakutou Denshou: F-Cup Maniax
+NG2_ none      Extreme-G XG2
+NG5_ none      Ganbare Goemon - Neo Momoyama Bakufu no Odori [Mystical Ninja Starring Goemon]
+NG6_ sram32k   Ganmare Goemon: Dero Dero Douchuu Obake Tenkomori
+NGA_ none      Deadly Arts [G.A.S.P!! Fighter's NEXTream]
+NGB_ none      Top Gear Hyper Bike
+NGC_ eeprom2k  GT 64: Championship Edition
+NGD_ none      Gauntlet Legends
+NGE_ eeprom512 GoldenEye 007
+NGF_ eeprom512 007 - Goldfinger
+NGL_ eeprom512 Getter Love!!
+NGM_ none      Goemon's Great Adventure [Mystical Ninja 2 Starring Goemon]
+NGN_ none      Golden Nugget 64
+NGP_ sram32k   Goemon: Mononoke Sugoroku
+NGRE none      Top Gear Rally
+NGR_ eeprom512 Top Gear Rally
+NGS_ none      Jikkyou G1 Stable
+NGT_ eeprom2k  City Tour GrandPrix - Zen Nihon GT Senshuken
+NGU_ eeprom512 Tsumi to Batsu: Hoshi no Keishousha [Sin and Punishment]
+NGV_ eeprom512 Glover
+NGX_ none      Gauntlet Legends
+NH5_ none      Nagano Winter Olympics '98 [Hyper Olympics in Nagano]
+NH9_ none      NHL Breakaway '99
+NHA_ eeprom512 Bomberman 64: Arcade Edition
+NHB_ none      Nintama Rantarou 64 Game Gallery
+NHC_ none      Hercules - The Legendary Journeys
+NHF_ eeprom512 64 Hanafuda: Tenshi no Yakusoku
+NHG_ none      F-1 Pole Position 64
+NHH_ eeprom512 Mario Kart 64 (Super W00ting Hack)
+NHK_ none      Hiryuu no Ken Twin
+NHL_ none      NHL Breakaway '98
+NHM_ none      Mia Hamm Soccer 64
+NHN_ none      Olympic Hockey Nagano '98
+NHO_ none      NHL Blades of Steel '99 [NHL Pro '99]
+NHP_ eeprom512 Heiwa Pachinko World 64
+NHS_ none      Hamster Monogatari 64
+NHT_ none      Hydro Thunder
+NHV_ none      Hybrid Heaven
+NHW_ none      Hot Wheels Turbo Racing
+NHX_ none      Hexen
+NHY_ none      Hybrid Heaven
+NIB_ sram32k   Itoi Shigesato no Bass Tsuri No. 1 Kettei Ban!
+NIC_ eeprom512 Indy Racing 2000
+NIJ_ eeprom512 Indiana Jones and the Infernal Machine
+NIM_ eeprom2k  Ide Yosuke no Mahjong Juku
+NIR_ eeprom512 Utchan Nanchan no Hono no Challenger: Denryuu Ira Ira Bou
+NIS_ none      International Superstar Soccer 2000
+NIV_ none      Space Invaders
+NJ2_ none      Wonder Project J2 - Koruro no Mori no Jozet
+NJ3_ none      Jikkyou World Soccer 3
+NJ5_ sram32k   Jikkyou Powerful Pro Yakyuu 5
+NJA_ none      NBA Jam 2000
+NJE_ none      J.League Eleven Beat 1997
+NJF_ flash128k Jet Force Gemini [Star Twins]
+NJG_ sram32k   Jinsei Game 64
+NJK_ eeprom512 Viewpoint 2064
+NJL_ none      J.League Live 64
+NJM_ eeprom512 Earthworm Jim 3D
+NJO_ none      Jeopardy!
+NJP_ none      International Superstar Soccer 64 [Jikkyo J-League Perfect Striker]
+NJQ_ none      Batman Beyond - Return of the Joker [Batman of the Future - Return of the Joker]
+NK2_ eeprom512 Snowboard Kids 2 [Chou Snobow Kids]
+NK4J sram32k   Kirby 64: The Crystal Shards [Hoshi no Kirby 64]
+NK4_ eeprom2k  Kirby 64
+NKA_ eeprom512 Fighters Destiny [Fighting Cup]
+NKE_ none      Knife Edge - Nose Gunner
+NKG_ sram32k   Major League Baseball featuring Ken Griffey Jr.
+NKI_ eeprom512 Killer Instinct Gold
+NKJ_ flash128k Ken Griffey Jr.'s Slugfest
+NKK_ none      Knockout Kings 2000
+NKM_ none      Pro Mahjong Kiwame 64
+NKR_ none      Rakuga Kids
+NKT_ eeprom512 Mario Kart 64
+NL2_ none      Top Gear Rally 2
+NLC_ none      Automobili Lamborghini [Super Speed Race 64]
+NLG_ none      LEGO Racers
+NLL_ eeprom512 Last Legion UX
+NLR_ eeprom512 Lode Runner 3D
+NM3_ none      Monster Truck Madness 64
+NM4_ none      Mortal Kombat 4
+NM6_ flash128k Mega Man 64
+NM8_ eeprom2k  Mario Tennis
+NM9_ none      Harukanaru Augusta Masters 98
+NMA_ none      Jangou Simulation Mahjong Do 64
+NMB_ none      Mike Piazza's Strike Zone
+NMD_ none      Madden Football 2000
+NME_ none      Mace - The Dark Age
+NMF_ sram32k   Mario Golf 64
+NMGD none      Racing Simulation 2
+NMGE eeprom512 Monaco Grand Prix [Racing Simulation 2]
+NMG_ none      Monaco Grand Prix [Racing Simulation 2]
+NMH_ none      Mahjong Hourouki Classic
+NMI_ eeprom512 Mission: Impossible
+NMJ_ none      Mahjong 64
+NMK_ none      Mortal Kombat Trilogy
+NMLJ eeprom512 Mickey no Racing Challenge USA
+NML_ eeprom512 Mickey's Speedway USA [Mickey no Racing Challenge USA]
+NMM_ none      Mahjong Master
+NMN_ none      Mini Racers (Prototype)
+NMO_ eeprom512 Monopoly
+NMP_ none      Mario no Photopie
+NMQ_ flash128k Paper Mario
+NMR_ eeprom512 Multi-Racing Championship
+NMSE none      Duke Nukem 64 (Beta)
+NMS_ eeprom512 Morita Shougi 64
+NMT_ none      Magical Tetris Challenge
+NMU_ eeprom512 Big Mountain 2000
+NMV_ eeprom2k  Mario Party 3
+NMW_ eeprom512 Mario Party 2
+NMX_ eeprom2k  Excitebike 64
+NMY_ none      Mortal Kombat Mythologies - Sub-Zero
+NMZ_ eeprom512 Zool - Majou Tsukai Densetsu
+NN2_ none      Nascar 2000
+NN6_ eeprom512 Dr. Mario 64
+NNA_ eeprom512 Star Wars Episode I: Battle for Naboo
+NNB_ eeprom2k  Kobe Bryant in NBA Courtside
+NNC_ none      Nightmare Creatures
+NNL_ none      NBA Live 2000
+NNM_ none      Namco Museum 64
+NNR_ none      Pro Mahjong Tsuwamono 64 - Jansou Battle ni Chousen
+NNS_ none      Beetle Adventure Racing
+NO2_ none      64 Oozumou 2
+NO7_ none      The World Is Not Enough
+NOBJ sram32k   Ogre Battle 64: Person of Lordly Caliber
+NOB_ sram32k   Ogre Battle 64: Person of Lordly Caliber
+NOF_ none      Offroad Challenge
+NOH_ none      Transformers Beast Wars - Transmetals
+NOM_ none      Onegai Monsters
+NOS_ eeprom512 64 Oozumou
+NOW_ none      Brunswick Circuit Pro Bowling
+NP2_ eeprom512 Chou Kuukan Night Pro Yakyuu King 2
+NP3_ flash128k Pokémon Stadium 2 [Pocket Monsters Stadium - Kin Gin]
+NP4_ sram32k   Jikkyou Powerful Pro Yakyuu 4
+NP6_ sram32k   Jikkyou Powerful Pro Yakyuu 6
+NP9_ none      Ms. Pac-Man - Maze Madness
+NPA_ sram32k   Jikkyou Powerful Pro Yakyuu 2000
+NPB_ none      Puzzle Bobble 64
+NPC_ none      Pachinko 365 Nichi
+NPD_ eeprom2k  Perfect Dark
+NPE_ sram32k   Jikkyou Powerful Pro Yakyuu Basic Ban 2001
+NPF_ flash128k Pokémon Snap [Pocket Monsters Snap]
+NPG_ eeprom512 Hey You, Pikachu! [Pikachu Genki Dechu]
+NPH_ flash128k Pokémon Snap Station
+NPK_ none      Chou Kuukan Night Pro Yakyuu King
+NPL_ none      Power League 64
+NPM_ sram32k   Premier Manager 64
+NPN_ flash128k Pokémon Puzzle League
+NPO_ flash128k Pokémon Stadium
+NPP_ eeprom2k  Parlor! Pro 64: Pachinko Jikki Simulation Game
+NPQ_ none      Powerpuff Girls, The - Chemical X-Traction
+NPR_ none      South Park Rally
+NPS_ sram32k   Jikkyou J.League 1999: Perfect Striker 2
+NPT_ eeprom512 Puyo Puyon Party
+NPU_ none      Power Rangers - Lightspeed Rescue
+NPW_ eeprom512 Pilotwings 64
+NPX_ none      Polaris SnoCross
+NPZ_ none      Susume! Taisen Puzzle Dama Toukon! Marumata Chou
+NQ2_ none      Quake 2
+NQ8_ none      NFL Quarterback Club '98
+NQ9_ none      NFL Quarterback Club '99
+NQB_ none      NFL Quarterback Club 2000
+NQC_ none      NFL Quarterback Club 2001
+NQK_ none      Quake 64
+NR2_ none      Rush 2 - Extreme Racing USA
+NR3_ none      Stunt Racer 64
+NR6_ none      Tom Clancy's Rainbow Six
+NR7_ eeprom2k  Robot Poncots 64: 7tsu no Umi no Caramel
+NRA_ eeprom512 Rally '99
+NRC_ eeprom512 Top Gear Overdrive
+NRD_ none      Ready 2 Rumble Boxing
+NRE_ sram32k   Resident Evil 2
+NRG_ none      Rugrats - Scavenger Hunt [Treasure Hunt]
+NRH_ flash128k Rockman Dash - Hagane no Boukenshin
+NRI_ sram32k   New Tetris, The
+NRK_ none      Rugrats in Paris - The Movie
+NRO_ none      Road Rash 64
+NRP_ none      Rampage - World Tour
+NRR_ none      Roadster's Trophy
+NRS_ eeprom512 Star Wars: Rogue Squadron [Shutsugeki! Rogue Chuutai]
+NRT_ none      Rat Attack
+NRU_ none      San Francisco Rush 2049
+NRV_ none      Re-Volt
+NRW_ none      Turok: Rage Wars
+NRX_ none      Robotron 64
+NRZ_ eeprom2k  Ridge Racer 64
+NS2_ none      Sim City 2000
+NS3_ eeprom512 AI Shougi 3
+NS4_ sram32k   Super Robot Taisen 64
+NS6_ eeprom512 Star Soldier: Vanishing Earth
+NSA_ eeprom512 Sonic Wings Assault
+NSB_ none      Twisted Edge - Extreme Snowboarding [King Hill 64 - Extreme Snowboarding]
+NSC_ eeprom512 Starshot: Space Circus Fever
+NSD_ none      Shadow Man
+NSF_ none      San Francisco Rush - Extreme Racing
+NSG_ none      Shadowgate 64 - Trials Of The Four Towers
+NSH_ none      Saikyou Habu Shougi
+NSI_ sram32k   Fushigi no Dungeon: Fuurai no Shiren 2
+NSJ_ none      J.League Tactics Soccer
+NSK_ none      Snowboard Kids [Snobow Kids]
+NSL_ none      Spider-Man
+NSM_ eeprom512 Super Mario 64 - Shindou Edition
+NSN_ eeprom512 Snow Speeder
+NSO_ none      NBA Showtime - NBA on NBC
+NSP_ none      Superman
+NSQ_ flash128k StarCraft 64
+NSS_ eeprom512 Super Robot Spirits
+NST_ none      Eikou no Saint Andrews
+NSU_ eeprom512 Rocket: Robot on Wheels
+NSV_ eeprom512 Space Station Silicon Valley
+NSW_ eeprom512 Star Wars: Shadows of the Empire [Teikoku no Kage]
+NSX_ none      Supercross 2000 (USA)
+NSY_ none      Scooby-Doo! - Classic Creep Capers
+NSZ_ none      NFL Blitz - Special Edition
+NT2_ none      Turok 2 - Seeds of Evil [Violence Killer - Turok New Generation]
+NT3_ sram32k   Shin Nihon Pro Wrestling - Toukon Road 2 - The Next Generation
+NT4_ none      CyberTiger 2000
+NT6_ eeprom512 Tetris 64
+NT9_ flash128k Tigger's Honey Hunt
+NTA_ none      Disney's Tarzan
+NTB_ eeprom512 Transformers: Beast Wars Metals 64
+NTC_ eeprom512 64 Trump Collection
+NTD_ none      O.D.T.
+NTE_ sram32k   1080 Snowboarding
+NTF_ none      Tony Hawk's Pro Skater
+NTH_ none      Toy Story 2 - Buzz Lightyear to the Rescue!
+NTI_ none      WWF: Attitude
+NTJ_ eeprom512 Tom & Jerry in Fists of Fury
+NTK_ none      Turok 3 - Shadow of Oblivion
+NTM_ eeprom512 Mischief Makers [Yuke Yuke!! Trouble Makers]
+NTN_ eeprom512 All-Star Tennis '99
+NTO_ none      Shin Nihon Pro Wrestling - Toukon Road - Brave Spirits
+NTP_ eeprom512 Tetrisphere
+NTQ_ none      Tony Hawk's Pro Skater 2
+NTR_ eeprom512 Top Gear Rally
+NTS_ none      Centre Court Tennis [Let's Smash]
+NTT_ none      Tonic Trouble
+NTU_ none      Turok: Dinosaur Hunter [Turok: Jikuu Senshi]
+NTW_ eeprom512 64 de Hakken!! Tamagotchi
+NTX_ eeprom512 Taz Express
+NUB_ eeprom2k  Mario Kart 64 - Amped Up
+NUM_ sram32k   Nushi Zuri 64: Shiokaze ni Notte
+NUT_ sram32k   Nushi Zuri 64
+NV2_ none      Chameleon Twist 2
+NV3_ none      Micro Machines 64 Turbo
+NV8_ none      Vigilante 8
+NVB_ sram32k   Bass Rush - ECOGEAR PowerWorm Championship
+NVC_ none      Virtual Chess 64
+NVG_ none      Vigilante 8 - Second Offense
+NVL_ eeprom512 V-Rally Edition '99
+NVP_ sram32k   Virtual Pro Wrestling 64
+NVR_ none      Virtual Pool 64
+NVY_ eeprom512 V-Rally Edition '99
+NW2_ sram32k   WCW-nWo Revenge
+NW3_ none      WCW: Nitro
+NW4_ flash128k WWF No Mercy
+NW8_ none      Wayne Gretzky's 3D Hockey '98
+NWA_ none      War Gods
+NWB_ none      Iggy's Reckin' Balls [Iggy-kun no Bura Bura Poyon]
+NWC_ eeprom512 Wild Choppers
+NWD_ none      Winback - Covert Operations
+NWF_ none      Wheel of Fortune
+NWGJ none      Wayne Gretzky's 3D Hockey
+NWG_ none      Wayne Gretzky's 3D Hockey
+NWI_ none      ECW Hardcore Revolution
+NWK_ none      Michael Owens WLS 2000 [World League Soccer 2000 / Telefoot Soccer 2000]
+NWL_ sram32k   Waialae Country Club: True Golf Classics
+NWM_ none      WCW: Mayhem
+NWN_ none      WCW vs. nWo - World Tour
+NWO_ none      World Driver Championship
+NWP_ none      Wipeout 64
+NWQE eeprom512 Rally Challenge 2000
+NWQ_ none      Rally Challenge 2000
+NWR_ eeprom512 Wave Race 64 Shindou Edition
+NWS_ none      International Superstar Soccer '98 [Jikkyo World Soccer - World Cup France '98]
+NWTJ eeprom512 Wetrix
+NWT_ none      Wetrix
+NWU_ eeprom512 Worms Armageddon
+NWV_ none      WCW: Backstage Assault
+NWW_ none      WWF: War Zone
+NWX_ sram32k   WWF WrestleMania 2000
+NWZ_ none      NBA In the Zone 2000
+NX2_ none      Gex 64 - Enter the Gecko
+NX3_ none      Gex 3 - Deep Cover Gecko
+NX7_ eeprom2k  GoldenEye - X
+NXC_ none      Xeno Crisis
+NXF_ none      Xena Warrior Princess - The Talisman of Fate
+NXG_ none      NBA Hangtime
+NXO_ eeprom512 Cruis'n Exotica
+NY2_ none      Rayman 2 - The Great Escape
+NYK_ eeprom512 Yakouchuu II: Satsujin Kouro
+NYP_ none      Paperboy
+NYS_ eeprom2k  Yoshi's Story
+NYWJ sram32k   Bokujou Monogatari 2 [Harvest Moon 64]
+NYW_ sram32k   Harvest Moon 64
+NZO_ none      Battlezone - Rise of the Black Dogs
+NZS_ flash128k Legend of Zelda: Majora's Mask [Zelda no Densetsu - Mujura no Kamen]
+ZCA_ eeprom512 Magical Tetris Challenge (Aleck 64)
+ZHA_ none      Eleven Beat - World Tournament (Aleck64)
+ZHB_ eeprom512 Star Soldier - Vanishing Earth Arcade (Aleck64)
+ZSA_ eeprom512 Vivid Dolls (Aleck64)
+ZSC_ none      Mayjinsen 3 (Aleck64)
+ZSE_ eeprom512 Super Real Mahjong VS (Aleck64)
+Z___ eeprom512 Aleck64
+_D6_ eeprom2k  Densha de Go! 64
+_EP_ eeprom2k  Star Wars Episode I: Racer
+_FZ_ sram32k   F-Zero X
+_LB_ eeprom512 Mario Party
+_PY_ eeprom512 Puyo Puyo Sun 64
+_SX_ none      Supercross 2000
+_ZL_ sram32k   Legend of Zelda: Ocarina of Time [Zelda no Densetsu - Toki no Ocarina]

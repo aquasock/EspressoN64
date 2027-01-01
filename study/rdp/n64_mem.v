@@ -28,6 +28,7 @@ module n64_mem (
     input  wire [7:0]   ddr3_be,
     input  wire         ddr3_line,                      // a write's 8 bytes go to all four words of its 32
     input  wire         ddr3_we, ddr3_rd,
+    input  wire         hold,                           // on clk2x: the console's RDRAM waits, its SDRAM does not
     output reg  [63:0]  ddr3_dout = 64'd0,
     output reg          ddr3_dout_ready = 1'b0,
     // MiSTer's SDRAM, on clk1x
@@ -217,7 +218,7 @@ module n64_mem (
     wire         dd_go = st == IDLE && c_room && !rst;
     reg          fence_1 = 1'b0;
     wire         fencing = fence != fence_1;            // behind a write that waits, before a read
-    assign       ddr3_busy = !dd_go || (fencing && !ddr3_we);
+    assign       ddr3_busy = !dd_go || hold || (fencing && !ddr3_we);
     assign       load_ready = c_room;
     wire         asking = st == BURST && ask != 7'd0 && c_room && open < 4'd12;
     wire         taking = st == BURST && r_have && !r_take && (at == 2'd3 || beats == 8'd1);
@@ -236,13 +237,13 @@ module n64_mem (
         end else case (st)
             IDLE:
                 if (c_room) begin
-                    if (ddr3_we) begin
+                    if (ddr3_we && !hold) begin
                         c_put <= 1'b1;
                         c_in <= {ddr3_line, 1'b1, 2'b00, ddr3_addr, ddr3_be, ddr3_din};
                     end else if (fencing) begin
                         c_put <= 1'b1; fence_1 <= fence;
                         c_in <= {1'b1, MARK, 24'd0, 8'd0, 64'd0};
-                    end else if (ddr3_rd) begin
+                    end else if (ddr3_rd && !hold) begin
                         st <= BURST;
                         ask <= span[8:2]; ask_line <= ddr3_addr[24:2];
                         beats <= ddr3_burstcnt; at <= ddr3_addr[1:0];

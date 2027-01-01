@@ -16,6 +16,8 @@ EDITS = {
                 ("   iRSP_core : entity work.RSP_core\n   port map\n   (\n", "   iRSP_core : entity work.RSP_core\n   port map\n   (\n" + MAP)],
     "n64top.vhd": [("      fb_room                 : in  std_logic;\n", PORTS + "      fb_room                 : in  std_logic;\n"),
                    ("   iRSP : entity work.RSP\n", "   iRSP : entity work.RSP\n@@")],
+    # it clears the EEPROM a second after the start, when what was saved is in it: n64_save.v fills it always
+    "PIF.vhd": [("   signal INITDONE         : std_logic := '0';", "   signal INITDONE         : std_logic := '1';")],
     "RDP_command.vhd": [
         ("   signal zbuffer : std_logic;     \n", """   signal zbuffer : std_logic;     
 

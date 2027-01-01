@@ -21,14 +21,15 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
 | GoldenEye 007 | the American version boots and plays its intro with picture and sound; it stops when a file is chosen in its menu, so it cannot be played yet |
-| Zelda: Ocarina of Time | the American version's (Rev 2) title scene, without a controller; the first version stopped once as start was pressed at the title |
+| Zelda: Ocarina of Time | the American version's (Rev 2) title scene, without a controller; it stopped at start at the title while the console had no memory for its saves, and has not been tried since |
 | Star Fox 64 | the American version (Rev 1), its first mission played by hand for ten minutes, at full speed with picture and sound |
 | Mario Kart 64 | the American version, played by hand for nine minutes, until it froze in the fourth race |
 | Super Smash Bros. | the American version, its opening, title and menus, and a match of four played by hand; it froze once in a match of its own demonstration |
 | Banjo-Kazooie | the American version's (Rev 1) opening and its menu; it froze once at the title after buttons were pressed, perhaps by the same fault as GoldenEye and Mario Kart 64 |
 | Other games | **none has been tried** |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |
-| Saves, a menu, loading without a PC | not there yet |
+| Menu, loading without a PC | by [EspressoTang](https://github.com/aquasock/EspressoTang)'s launcher, from its SD card |
+| Saves | EEPROM, SRAM and Flash, to be kept on that card: they work in simulation and **have not been tried on the board**; no Controller Pak |
 
 ### The controller
 
@@ -46,7 +47,14 @@ found, so leave it alone while plugging in.
 | right stick | the four C buttons |
 | Y, -, X | C left, C down, C right |
 
-Home does nothing. The buttons are fixed in the FPGA's image (`study/rdp/wii_pad.v`): another arrangement needs a new one.
+Home and - together leave a game started from EspressoTang's launcher. Which button is which can be changed in the launcher's
+settings, but for the sticks; the table is what the core starts with (`study/rdp/wii_pad.v`).
+
+### Saves
+
+EEPROM, SRAM and Flash are MiSTer's, moved over the serial port by `study/rdp/n64_save.v`: in before the game starts, and out while it runs, whenever it has
+written something. What a game saves in is in `tools/saves.txt`, by the cartridge's number. EspressoTang keeps the saves on its SD card, laid out as
+MiSTer's are: SRAM and Flash have the four bytes of each word in reverse. The Controller Pak is not there.
 
 ## How it is made
 
@@ -62,7 +70,7 @@ and RDP it keeps, changed for this FPGA. What differs:
 - **Memory:** the N64's memory, the cartridge and the picture are in the board's DDR3 at 312.5 MHz, behind
   TinyVCMI's controller; the RDRAM's ninth bits are in one of the board's SDRAM chips.
 
-It fills 78% of the FPGA's slots. The working console is in `study/ae350/`: it began as a study and has not
+It fills 79% of the FPGA's slots. The working console is in `study/ae350/`: it began as a study and has not
 been moved. `fpga/n64/` holds an older image, all MiSTer's, that is too slow to play.
 
 ## Building and running it
@@ -83,7 +91,8 @@ EspressoTang's repository is not public yet, so for now others can build an imag
     ONLY=netlist bash study/ae350/build.sh
     ONLY=pnr bash study/ae350/build.sh 1 2 3 4 5 6 7 8
 
-Use a seed whose lines at the end show no negative slack. Of the last eight, five of the seven that were let finish did; of the eight before, two of four. Each image's DDR3
+Use a seed whose lines at the end show no negative slack. Of the last six, one of the two that were let finish did; of the eight before, five of seven. `fpga/sta.py` by hand is to be run as
+`build/study_ae350/t/fpga/sta.py`: the one in `fpga/` has an older image's clocks. Each image's DDR3
 settings are also compared with those of an image by Gowin's own tool, `build/ddr3_ctrl/vendor/impl/pnr/probe.fs` in
 TinyVCMI, which is not in its repository; without it a seed says "FAIL DDR3 settings", though its `n64.fs` is written.
 
@@ -110,14 +119,15 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
 - `tools/launcher_file.py n64.program` makes the file with which [EspressoTang](https://github.com/aquasock/EspressoTang)'s `n64` prepares
   games on the board itself, from its launcher's N64 page
 - `tools/run_test.py --rom CART.z64 FILE.core TEXT` loads both through EspressoTang and keeps what
-  the cartridge prints. `tools/play.py FILE.core CART.z64` plays with the PC's keyboard: arrows
+  the cartridge prints; `--save KIND:FILE` gives it a save and keeps what it wrote. `tools/play.py FILE.core CART.z64` plays with the PC's keyboard: arrows
   for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
 - `study/ae350/sim.sh` simulates the whole console, and `study/ae350/vi_test.sh` after it checks every pixel
   of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same;
   `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera, `near_test.sh` there what is too near to it, `light_test.sh` lights, reflections and matrices written over, against what the games' own programs make of them; `study/cpu/check.sh` checks the CPU against an interpreter with
   random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound.
   `study/rdp/wii_test.sh` checks the controller's reader against a simulated controller and finds four wrong readers;
-  `study/ae350/pad_test.sh`, after `sim.sh`, has a cartridge ask the simulated console for it.
+  `study/ae350/pad_test.sh`, after `sim.sh`, has a cartridge ask the simulated console for it, and `save_test.sh` there has one
+  read and change what it finds in each kind of save memory, with faults on the way in and out.
 - `fpga/dsp_test/` tests the FPGA's multipliers: `build.sh [SEED]`, then
   `tools/run_test.py FILE.core TEXT` loads it through EspressoTang, and
   `tools/dsp_line.py < TEXT` judges what it said.

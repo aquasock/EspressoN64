@@ -53,7 +53,7 @@ module AE350_SOC (
     wire        rdy = win ? EXTS_HREADYIN : rom ? ROM_HREADY : DDR_HREADY;
     wire [63:0] q = win ? {32'd0, EXTS_HRDATA} : rom ? {32'd0, ROM_HRDATA} : DDR_HRDATA, want = rom ? {32'd0, rom0[d[8:0]]} : win ? {32'd0, d[31:0]} : d;
     always @(posedge AHB_CLK) if (!HW_RSTN) begin pc <= 0; ph <= 0; end else if (o != 0) begin
-        waits <= waits + 1;
+        waits <= pc == 3 ? 0 : waits + 1;      // a cartridge may never start it, or late, after its save
         if (waits == 30000000) begin $display("ae350: stands at step %0d: %0d %h, last %h", pc, o, a, q); $finish; end
         case (ph)
             0: begin

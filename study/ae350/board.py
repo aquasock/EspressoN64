@@ -22,10 +22,10 @@ def edit(name, *pairs):
     open(f"{t}/{name}", "w").write(s)
 
 
-for f in ("RSP.vhd", "RDP_command.vhd"):
+for f in ("RSP.vhd", "RDP_command.vhd", "PIF.vhd"):
     shutil.copy(f"{R}/build/n64/src/rtl/{f}", f"{t}/rtl/{f}")
 shutil.copy(H + "/RSP_core.vhd", t + "/rtl/")
-subprocess.run([sys.executable, H + "/edit.py"] + [f"{t}/{f}" for f in ("rtl/RSP.vhd", "rtl/RDP_command.vhd", "rtl/n64top.vhd", "rtl/gowin/n64_mem.v", "rtl/gowin/n64_sys.v")], check=True)
+subprocess.run([sys.executable, H + "/edit.py"] + [f"{t}/{f}" for f in ("rtl/RSP.vhd", "rtl/RDP_command.vhd", "rtl/PIF.vhd", "rtl/n64top.vhd", "rtl/gowin/n64_mem.v", "rtl/gowin/n64_sys.v")], check=True)
 
 s = open(t + "/fpga/n64/top.v").read()
 i = s.index("    PLL #(", s.index("(* keep *) wire clk1x;")); j = s.index("CLKOUT3(clk5));", i) + len("CLKOUT3(clk5));")

@@ -3,8 +3,9 @@
 // It is woken by 55 to F0 and 00 to FB, set to the report of 8 bytes by 03 to FE and must name itself as a Classic Controller. Each
 // read is a write of the register's number, STOP, a pause, and a transfer of its own. The protocol: EspressoTang's records BRD-011 and
 // BRD-014, and its fpga/core/rtl/exts_i2c.sv. It may be plugged in at any time. An empty port holds both lines low.
-//    left stick  stick       A B  A B         L, ZR  Z       ZL  L       R  R       +  Start      cross  cross
-//    right stick C buttons   Y left C         X  right C     -   lower C
+// The left stick is the stick and the right one the C buttons; map has a digit for each of the 16 bits of bytes 7 and 6 of the report,
+// bit 0's the lowest: up, left, ZR, X, A, Y, B, ZL are bits 8 to 15, and R, +, HOME, -, L, down, right 1 to 7. The digit is the N64's
+// button, 0 to 13 for A B Z start, cross up down left right, L R, C up down left right, or 15 for none. More than one may be the same.
 // pad is as n64_sys.v has it: A B Z start, cross up down left right, 0 0 L R, C up down left right, the stick's x, and y with down for plus.
 `default_nettype none
 module wii_pad #(
@@ -15,7 +16,9 @@ module wii_pad #(
     input  wire        scl_in, sda_in,
     output reg         scl_low = 1'b0,                  // 1 pulls the line low, else a pull-up raises it
     output reg         sda_low = 1'b0,
+    input  wire [63:0] map,
     output reg  [31:0] pad = 32'd0,
+    output reg         home = 1'b0,                     // HOME and - are held
     output reg         here = 1'b0
 );
     // the lines, each believed when four samples agree
@@ -95,13 +98,19 @@ module wii_pad #(
     function [7:0] stick(input signed [8:0] off); reg [7:0] m; begin
         m = off < 0 ? -off : off; m = m < 3 ? 8'd0 : m - 8'd3; m = m - (m >> 4) - (m >> 6); if (m > 80) m = 8'd80; stick = off < 0 ? -m : m; end endfunction
     reg signed [8:0] ox = 9'd0, oy = 9'd0;
+    reg  [4:0]  k = 5'd16; reg [63:0] m = 64'd0; reg [15:0] hs = 16'd0; reg [13:0] b = 14'd0; reg ready = 1'b0;
     always @(posedge clk) begin
         told1 <= told; told2 <= told1;
         if (told && !here) begin mx <= mid(lx); my <= mid(ly); end
         ox <= $signed({1'b0, lx}) - $signed({1'b0, mx}); oy <= $signed({1'b0, my}) - $signed({1'b0, ly});
-        if (told2) pad <= {h[12], h[14], h[5] | h[10], h[2], h[8], h[6], h[9], h[7], 2'b00, h[15], h[1],
-                           ry >= 8'd172, ry <= 8'd72 || h[4], rx <= 8'd72 || h[13], rx >= 8'd172 || h[11], stick(ox), stick(oy)};
-        else if (!here) pad <= 32'd0;
+        // one button after another, a clock each, and then all of them at once
+        if (told2) begin k <= 5'd0; m <= map; hs <= h; b <= {rx >= 8'd172, rx <= 8'd72, ry <= 8'd72, ry >= 8'd172, 10'd0}; end
+        else if (!k[4]) begin k <= k + 1'b1; m <= m >> 4; hs <= hs >> 1; if (hs[0]) b <= b | 16'd1 << m[3:0]; end
+        // reversed: b's bit 0 is A
+        if (k == 5'd15) ready <= 1'b1; else if (ready) begin
+            ready <= 1'b0; home <= h[3] && h[4];
+            pad <= {b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], 2'b00, b[8], b[9], b[10], b[11], b[12], b[13], stick(ox), stick(oy)};
+        end else if (!here) begin pad <= 32'd0; home <= 1'b0; end
     end
 endmodule
 `default_nettype wire

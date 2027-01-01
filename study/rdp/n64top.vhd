@@ -197,6 +197,7 @@ entity n64top is
       CONTROLLERPAK           : in  std_logic;
       TRANSFERPAK             : in  std_logic;
       
+      save_reset              : in  std_logic;                     -- savemem's own: it works while the console waits
       save                    : in  std_logic;
       load                    : in  std_logic;
       mounted                 : in  std_logic; 
@@ -1800,7 +1801,7 @@ begin
    port map
    (
       clk                  => clk1x,  
-      reset                => reset,
+      reset                => save_reset,
       
       SAVETYPE             => SAVETYPE,
       CONTROLLERPAK        => CONTROLLERPAK,

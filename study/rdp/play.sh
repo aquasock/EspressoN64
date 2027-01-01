@@ -17,7 +17,7 @@ if [[ ! -x $d/sim || -n $(find "$here" "$here/../rsp/setup.v" "$root/rtl" -newer
             rtl="$d/rtl/RDP_FBread.vhd $here/AI.vhd $here/VI_linefetch.vhd $here/VI_outProcess.vhd $here/RDP.vhd $here/DDR3Mux.vhd $here/RDP_raster.vhd $here/RDP_pipeline.vhd $here/RDP_TexTile.vhd $here/RDP_TexSingle.vhd $here/RDP_raster_perspcorr.vhd"
             for f in "$root"/study/console/*.vhd "$root"/rtl/*.vhd; do [[ " $rtl" == */$(basename "$f")* ]] || rtl+=" $f"; done
             [[ $kind == new ]] || { cp "$root/build/n64/src/rtl/RDP_command.vhd" "$d/rtl/"; python3 "$here/../ae350/edit.py" "$d/rtl/RDP_command.vhd"; rtl+=" $d/rtl/RDP_command.vhd"; }
-            top=$here/n64top.vhd cpp=player; ver="$root/rtl/gowin/altera.v $here/n64_mem.v $here/n64_nine.v $here/n64_pic.v $here/n64_snd.v $here/n64_sys.v $here/wii_pad.v"; [[ $kind == new ]] || ver+=" $here/../rsp/setup.v"
+            top=$here/n64top.vhd cpp=player; ver="$root/rtl/gowin/altera.v $here/n64_mem.v $here/n64_nine.v $here/n64_pic.v $here/n64_snd.v $here/n64_sys.v $here/wii_pad.v $here/n64_save.v"; [[ $kind == new ]] || ver+=" $here/../rsp/setup.v"
             lib="$d/obj_t/libVddr3_time.a -CFLAGS -I$d/obj_t";;
     esac
     cd "$root/build/n64"; wd=wrdp_$kind; f="--std=08 -frelaxed --workdir=$wd -P$wd"

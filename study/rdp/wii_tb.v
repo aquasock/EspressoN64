@@ -5,11 +5,11 @@
 module wii_tb;
     reg clk = 0; always #10 clk = !clk;
     reg in = 0, drop = 0, empty = 1, slow = 0, hold = 0; reg [63:0] rep = {32'h7b7c7976, 16'h0000, 16'hffff}; integer bad = 0, i;
-    wire cl, dl, ml, here; wire [31:0] pad; reg ps = 1; integer sc = 0, clocks = 0;
+    reg [63:0] map = 64'h81C0D264752BF39F; wire cl, dl, ml, here, home; wire [31:0] pad; reg ps = 1; integer sc = 0, clocks = 0;
     wire scl = !(cl || empty || sc != 0), sda = !(dl || ml || empty || hold);
     always @(posedge clk) begin ps <= cl; if (cl && slow) sc <= 600; else if (sc != 0) sc <= sc - 1; end
     reg pc = 1; always @(posedge clk) begin pc <= scl; if (hold && scl && !pc) begin clocks = clocks + 1; if (clocks == 5) hold <= 0; end end
-    wii_pad #(.QUARTER(20), .AGAIN(1000), .WAKE(100), .SET(200), .PAUSE(40), .POLL(50)) dut (.clk(clk), .scl_in(scl), .sda_in(sda), .scl_low(cl), .sda_low(dl), .pad(pad), .here(here));
+    wii_pad #(.QUARTER(20), .AGAIN(1000), .WAKE(100), .SET(200), .PAUSE(40), .POLL(50)) dut (.clk(clk), .scl_in(scl), .sda_in(sda), .scl_low(cl), .sda_low(dl), .map(map), .pad(pad), .home(home), .here(here));
     wii_model #(.PAUSE(600)) m (.clk(clk), .in(in), .drop(drop), .report(rep), .scl(scl), .sda(sda), .low(ml));
     task look(input [31:0] want, input h, input [40*8-1:0] what); begin if (pad !== want || here !== h) begin bad = bad + 1; $display("FAIL  %0s: %h %b, not %h %b", what, pad, here, want, h); end end endtask
     task some; #400000; endtask                         // four reports and more
@@ -20,7 +20,9 @@ module wii_tb;
         in = 1; #2500000 look(0, 1, "at rest");
         btn(12, 32'h80000000, "A"); btn(14, 32'h40000000, "B"); btn(5, 32'h20000000, "L"); btn(10, 32'h20000000, "ZR"); btn(2, 32'h10000000, "+");
         btn(8, 32'h08000000, "up"); btn(6, 32'h04000000, "down"); btn(9, 32'h02000000, "left"); btn(7, 32'h01000000, "right");
-        btn(15, 32'h00200000, "ZL"); btn(1, 32'h00100000, "R"); btn(4, 32'h00040000, "-"); btn(13, 32'h00020000, "Y"); btn(11, 32'h00010000, "X"); btn(3, 0, "home");
+        btn(15, 32'h00200000, "ZL"); btn(1, 32'h00100000, "R"); btn(4, 32'h00040000, "-"); btn(13, 32'h00020000, "Y"); btn(11, 32'h00010000, "X"); btn(3, 0, "home"); if (home) begin bad = bad + 1; $display("FAIL  HOME alone"); end
+        rep[15:0] = 16'hffff ^ 16'h1800; some; look(32'h00040000, 1, "HOME and -"); if (!home) begin bad = bad + 1; $display("FAIL  HOME and - not seen"); end
+        map = 64'hF1C0D264752BF398; btn(0, 32'h00200000, "another map: up is L"); btn(15, 0, "ZL is nothing"); btn(12, 32'h80000000, "A still"); map = 64'h81C0D264752BF39F; if (home) begin bad = bad + 1; $display("FAIL  HOME and - after"); end
         rep[15:0] = 16'hffff;
         st(32'he07c7976, 32'h00005000, "right"); st(32'h167c7976, 32'h0000b000, "left"); st(32'h7b7ce076, 32'h000000b0, "up is minus"); st(32'h7b7c1576, 32'h00000050, "down");
         st(32'h7d7c7776, 0, "nearly at rest"); st(32'hff7cff76, 32'h000050b0, "both, too far"); st(32'h7bf07976, 32'h00010000, "C right"); st(32'h7b107976, 32'h00020000, "C left"); st(32'h7b7c79f0, 32'h00080000, "C up"); st(32'h7b7c7910, 32'h00040000, "C down");

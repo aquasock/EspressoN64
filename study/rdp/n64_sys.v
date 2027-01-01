@@ -11,6 +11,10 @@
 // four bytes are the first controller: A B Z start and the cross up down left right,
 // high bit first; 0 0 L R and C up down left right; the stick's x and y, signed. A Wii Classic
 // Controller on the USB-A port is the same controller: the buttons of both count, and its stick while the other's rests.
+// Before the cartridge may come its settings: "N64C", what it saves in (n64_save.v, 0 for nothing), which button is which, 8 bytes
+// (wii_pad.v), and a byte that makes the sum of the ten 0: "N64 set ok" or "N64 set bad". With something to save in, what was saved is
+// asked for after "N64 rom ok", and "N64 save ok" starts the game. While it runs "V" asks for it back: "N64 save no" if the game
+// has written nothing since, else "N64 save is", the blocks, "N64 save end". HOME and - held say "N64 home" twice a second.
 `default_nettype none
 module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     input  wire         clk1x, clk93, clk2x, clkvid, sys_clk,
@@ -51,7 +55,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     end
 
     // ---- the cartridge
-    localparam [2:0] L_WAIT = 0, L_HEAD = 1, L_DATA = 2, L_TAIL = 3, L_RUN = 4, L_PAUSE = 5;
+    localparam [2:0] L_WAIT = 0, L_HEAD = 1, L_DATA = 2, L_TAIL = 3, L_RUN = 4, L_SAVE = 5, L_SET = 6;
     reg  [2:0]  ls = L_WAIT;
     reg  [31:0] magic = 32'd0, size = 32'd0, want = 32'd0, sum = 32'd0, n = 32'd0;
     reg  [2:0]  hn = 3'd0;
@@ -59,14 +63,25 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     reg  [23:0] waddr_l = 24'd0;
     reg         w_tog = 1'b0;
     reg  [24:0] quiet = 25'd0;
-    reg  [1:0]  say = 2'd0;                             // 1 ready, 2 ok, 3 bad
+    reg  [3:0]  say = 4'd0;                             // 1 ready, 2 ok, 3 bad, 4 and 5 the settings, 6 to 9 what is saved, 10 HOME and -
+    reg  [2:0]  kind = 3'd0;                            // savemem's SAVETYPE
+    reg  [63:0] map = 64'h81C0D264752BF39F;             // wii_pad.v
+    reg  [71:0] set = 72'd0;
+    reg  [3:0]  setn = 4'd0;
+    reg         s_in = 1'b0, s_out = 1'b0, s_on = 1'b0; // n64_save.v
+    wire        s_busy, s_done, home;
+    reg  [24:0] home_n = 25'd0;
+    (* async_reg = "true" *) reg [1:0] changed = 2'd0;
+    wire        pending;
     reg         ask = 1'b0;
     reg  [2:0]  jn = 3'd0;
     reg  [31:0] jsh = 32'd0, pad_l = 32'd0;
     reg         pad_t = 1'b0;
     always @(posedge sys_clk) begin
-        say <= 2'd0;
-        ask <= 1'b0;
+        say <= 4'd0;
+        ask <= 1'b0; s_in <= 1'b0; s_out <= 1'b0;
+        changed <= {changed[0], pending};
+        home_n <= !home ? 25'd0 : home_n == 25'd25_000_000 ? 25'd1 : home_n + 1'b1;
         quiet <= quiet + 1'b1;
         if (ls != L_RUN) jn <= 3'd0;
         if (!up) begin ls <= L_WAIT; quiet <= 25'd0; end
@@ -74,8 +89,16 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
             L_WAIT: begin
                 if (rgot) magic <= {rbyte, magic[31:8]};
                 if (magic == 32'h5234364e) begin ls <= L_HEAD; hn <= 3'd0; magic <= 32'd0; end
-                if (quiet == 25'd25_000_000) begin quiet <= 25'd0; say <= 2'd1; end
+                if (magic == 32'h4334364e) begin ls <= L_SET; setn <= 4'd0; sum <= 32'd0; quiet <= 25'd0; magic <= 32'd0; end
+                if (quiet == 25'd25_000_000) begin quiet <= 25'd0; say <= 4'd1; end
             end
+            L_SET: if (setn == 4'd10) begin
+                    if (sum[7:0] == 8'd0) begin kind <= set[2:0]; map <= set[71:8]; say <= 4'd4; end else say <= 4'd5;
+                    ls <= L_WAIT; quiet <= 25'd0;
+                end else if (rgot) begin
+                    setn <= setn + 1'b1; sum <= sum + rbyte; quiet <= 25'd0;
+                    if (setn != 4'd9) set <= {rbyte, set[71:8]};
+                end else if (quiet == 25'd25_000_000) begin say <= 4'd5; ls <= L_WAIT; quiet <= 25'd0; end
             L_HEAD: if (rgot) begin
                 if (!hn[2]) size <= {rbyte, size[31:8]}; else want <= {rbyte, want[31:8]};
                 hn <= hn + 1'b1;
@@ -91,38 +114,59 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
                         waddr_l <= 24'h200000 + n[26:3];        // MiSTer keeps it at 16 MiB
                         w_tog <= ~w_tog;
                     end
-                end else if (quiet == 25'd25_000_000) begin say <= 2'd3; ls <= L_WAIT; end
+                end else if (quiet == 25'd25_000_000) begin say <= 4'd3; ls <= L_WAIT; end
             L_TAIL: if (quiet[7]) begin
-                say <= sum == want ? 2'd2 : 2'd3;
-                ls <= sum == want ? L_RUN : L_WAIT;
+                say <= sum == want ? 4'd2 : 4'd3;
+                ls <= sum != want ? L_WAIT : kind != 3'd0 ? L_SAVE : L_RUN;
+                quiet <= 25'd0; s_on <= 1'b0;
             end
-            L_RUN: if (rgot) begin
+            // the console waits, but its memory and savemem work
+            L_SAVE: begin
+                if (!s_on && quiet[9]) begin s_in <= 1'b1; s_on <= 1'b1; end
+                if (s_done) begin say <= 4'd6; ls <= L_RUN; end
+            end
+            L_RUN: if (s_done) say <= 4'd9;
+                else if (!s_busy && home_n == 25'd50_000) say <= 4'd10;
+                else if (rgot && !s_busy) begin
                 if (jn != 3'd0) begin
                     jn <= jn - 1'b1; jsh <= {jsh[23:0], rbyte};
                     if (jn == 3'd1) pad_l <= {jsh[23:0], rbyte};
                 end else if (rbyte == "J") jn <= 3'd4;
                 else if (rbyte == "?") ask <= 1'b1;
+                else if (rbyte == "V") begin if (kind != 3'd0 && changed[1]) begin say <= 4'd8; s_out <= 1'b1; end else say <= 4'd7; end
             end
             default: ls <= L_WAIT;
         endcase
     end
-    (* async_reg = "true" *) reg [1:0] w_s = 2'd0, run_1 = 2'd0, run_2 = 2'd0;
+    (* async_reg = "true" *) reg [1:0] w_s = 2'd0, run_1 = 2'd0, run_2 = 2'd0, hold_2 = 2'd3;
     reg        w_was = 1'b0, load_we = 1'b0;
     always @(posedge clk2x) begin
         w_s <= {w_s[0], w_tog};
         w_was <= w_s[1];
         load_we <= w_s[1] != w_was;
-        run_2 <= {run_2[0], ls == L_RUN};
+        run_2 <= {run_2[0], ls == L_RUN || ls == L_SAVE};
+        // MiSTer's console clears its RDRAM and then starts its CPU, once, also in reset: not before all is there
+        hold_2 <= {hold_2[0], ls != L_RUN};
     end
 
     wire [31:0] wii;
-    wii_pad #(`ifdef SIM .AGAIN(400), .WAKE(100), .SET(100) `endif) wiipad (.clk(sys_clk), .scl_in(scl_in), .sda_in(sda_in), .scl_low(scl_low), .sda_low(sda_low), .pad(wii), .here());
+    wii_pad #(`ifdef SIM .AGAIN(400), .WAKE(100), .SET(100) `endif) wiipad (.clk(sys_clk), .scl_in(scl_in), .sda_in(sda_in), .scl_low(scl_low), .sda_low(sda_low), .map(map), .pad(wii), .home(home), .here());
     reg  [7:0]  beat = 8'd0;                            // both together, every 5 us
     reg  [31:0] pad_b = 32'd0;
     always @(posedge sys_clk) begin beat <= beat + 1'b1; if (beat == 0) begin pad_b <= {pad_l[31:16] | wii[31:16], pad_l[15:0] != 0 ? pad_l[15:0] : wii[15:0]}; pad_t <= !pad_t; end end
     (* async_reg = "true" *) reg [2:0] pad_s = 3'd0;
     reg  [31:0] pad = 32'd0;                            // held long before pad_t says so
     always @(posedge clk1x) begin pad_s <= {pad_s[1:0], pad_t}; if (pad_s[2] != pad_s[1]) pad <= pad_b; end
+
+    // ---- what the cartridge saves
+    wire        s_have, s_load, s_save, s_ack, s_write, s_rd, s_wr;
+    reg         s_take = 1'b0, srst = 1'b1;
+    wire [7:0]  s_byte, s_addr;
+    wire [15:0] s_data, s_q;
+    (* async_reg = "true" *) reg srst_1 = 1'b1;
+    always @(posedge clk1x) begin srst_1 <= !(ls == L_RUN || ls == L_SAVE); srst <= srst_1; end
+    n64_save #(`ifdef SIM .SILENT(20000) `endif) keep (.clk(sys_clk), .kind(kind), .go_in(s_in), .go_out(s_out), .got(rgot), .byte_in(rbyte), .have(s_have), .byte_out(s_byte), .take(s_take), .busy(s_busy), .done(s_done),
+        .clk1x(clk1x), .load(s_load), .save(s_save), .ack(s_ack), .write(s_write), .addr(s_addr), .data(s_data), .rd(s_rd), .wr(s_wr), .q(s_q));
 
     // ---- the PIF's ROM, written into the console before it starts
     reg  [31:0] pif [0:511];
@@ -218,15 +262,16 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         .MouseEvent(1'b0), .MouseLeft(1'b0), .MouseRight(1'b0), .MouseMiddle(1'b0), .MouseX(9'd0), .MouseY(9'd0),
         .KeyboardPS2Key(11'd0), .PIFCOMPARE(1'b0), .toPad_readySNAC(1'b0), .toPIF_timeoutSNAC(1'b0),
         .toPIF_enaSNAC(1'b0), .toPIF_dataSNAC(8'd0), .DISABLE_AI(1'b0), .DISABLE_AI_IRQ(1'b0),
-        .sound_out_left(ai_l), .sound_out_right(ai_r), .sound_tick(ai_t), .SAVETYPE(3'd0), .CONTROLLERPAK(1'b0), .TRANSFERPAK(1'b0),
-        .save(1'b0), .load(1'b0), .mounted(1'b0), .save_ack(1'b0), .save_write(1'b0), .save_addr(8'd0), .save_dataIn(16'd0),
+        .sound_out_left(ai_l), .sound_out_right(ai_r), .sound_tick(ai_t), .SAVETYPE(kind), .CONTROLLERPAK(1'b0), .TRANSFERPAK(1'b0),
+        .save_reset(srst), .save(s_save), .load(s_load), .mounted(1'b1), .changePending(pending), .save_rd(s_rd), .save_wr(s_wr),
+        .save_ack(s_ack), .save_write(s_write), .save_addr(s_addr), .save_dataIn(s_data), .save_dataOut(s_q),
         .video_hsync(hsync), .video_vsync(vsync), .video_hblank(hblank), .video_vblank(vblank), .video_ce(vce), .video_interlace(upper),
         .video_r(rgb[23:16]), .video_g(rgb[15:8]), .video_b(rgb[7:0]));
 
     n64_mem mem (
         .clk1x(clk1x), .clk2x(clk2x), .rst(!run_2[1]),
         .ddr3_busy(dd_busy), .ddr3_burstcnt(dd_n), .ddr3_addr(dd_a[24:0]), .ddr3_din(dd_in), .ddr3_be(dd_be), .ddr3_line(dd_line),
-        .ddr3_we(dd_we), .ddr3_rd(dd_rd), .ddr3_dout(dd_out), .ddr3_dout_ready(dd_ready),
+        .ddr3_we(dd_we), .ddr3_rd(dd_rd), .hold(hold_2[1]), .ddr3_dout(dd_out), .ddr3_dout_ready(dd_ready),
         .sdram_ena(sd_ena), .sdram_rnw(sd_rnw), .sdram_adr(sd_a), .sdram_be(sd_be), .sdram_datawrite(sd_w),
         .sdram_reqprocessed(sd_did), .sdram_done(sd_done), .sdram_dataread(sd_r),
         .fb_room(fb_room), .fb_put(fb_put), .fb_adr(fb_adr), .fb_have(fb_have), .fb_data(fb_data), .fb_take(fb_take),
@@ -305,7 +350,8 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     reg  [7:0]   q_q = 8'd0;
     reg  [1:0]   qrd = 2'd0;
     reg  [6:0]   mn = 7'd0;         // characters of a message still to go
-    reg  [1:0]   mk = 2'd0;
+    reg          mk = 1'b0;         // not the counters' line
+    reg  [3:0]   told = 4'd0;       // what is still to say
     reg  [111:0] msg = 112'd0;
     wire         idle = tbit == 4'd0;
     function automatic [7:0] hex(input [3:0] h); hex = h < 10 ? 8'h30 + h : 8'h57 + h; endfunction
@@ -314,27 +360,33 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         q_q <= q[qr[13:0]];
         qrd <= {qrd[0], 1'b1};
         tx <= tsh[0];
+        s_take <= 1'b0;
         if (!idle) begin
             if (tdiv == BAUD_DIV - 1) begin tdiv <= 8'd0; tsh <= {1'b1, tsh[9:1]}; tbit <= tbit - 1'b1; end
             else tdiv <= tdiv + 1'b1;
         end else if (mn != 7'd0) begin
-            tsh <= {1'b1, mn > 7'd42 || mk != 2'd0 ? msg[111:104] : mn > 7'd2 ? hex(st[159:156]) : mn == 7'd2 ? 8'h0d : 8'h0a, 1'b0};
+            tsh <= {1'b1, mn > 7'd42 || mk ? msg[111:104] : mn > 7'd2 ? hex(st[159:156]) : mn == 7'd2 ? 8'h0d : 8'h0a, 1'b0};
             msg <= msg << 8;
             if (mn <= 7'd42) st <= st << 4;
             tbit <= 4'd10; mn <= mn - 1'b1;
-        end else if (qg2 != (qr ^ (qr >> 1)) && qrd[1]) begin
+        end else if (s_have && !s_take && told == 4'd0) begin
+            tsh <= {1'b1, s_byte, 1'b0}; tbit <= 4'd10; s_take <= 1'b1;
+        end else if (qg2 != (qr ^ (qr >> 1)) && qrd[1] && !s_busy) begin
             tsh <= {1'b1, q_q, 1'b0}; tbit <= 4'd10;
             qr <= qr + 1'b1; qrd <= 2'd0;
         end
         if (mn == 7'd0) case (1'b1)
-            say != 2'd0: begin
-                mk <= say; mn <= 7'd13;
-                msg <= say == 2'd1 ? {"N64 ready   \r\n"} : say == 2'd2 ? {"N64 rom ok  \r\n"} : {"N64 rom bad \r\n"};
-                mn <= 7'd14;
+            told != 4'd0: begin
+                mk <= 1'b1; mn <= 7'd14; told <= 4'd0;
+                case (told)
+                    4'd1: msg <= "N64 ready   \r\n"; 4'd2: msg <= "N64 rom ok  \r\n"; 4'd3: msg <= "N64 rom bad \r\n"; 4'd4: msg <= "N64 set ok  \r\n"; 4'd5: msg <= "N64 set bad \r\n";
+                    4'd6: msg <= "N64 save ok \r\n"; 4'd7: msg <= "N64 save no \r\n"; 4'd8: msg <= "N64 save is \r\n"; 4'd9: msg <= "N64 save end\r\n"; default: msg <= "N64 home    \r\n";
+                endcase
             end
-            ask: begin mk <= 2'd0; mn <= 7'd48; msg <= {"N64ST ", 64'd0}; st <= {c_dr, c_dw, c_sr, c_f, c_la}; end
+            ask: begin mk <= 1'b0; mn <= 7'd48; msg <= {"N64ST ", 64'd0}; st <= {c_dr, c_dw, c_sr, c_f, c_la}; end
             default: ;
         endcase
+        if (say != 4'd0) told <= say;
     end
 endmodule
 `default_nettype wire
