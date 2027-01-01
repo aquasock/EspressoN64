@@ -21,7 +21,7 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
 | GoldenEye 007 | the American version boots and plays its intro with picture and sound; it stops when a file is chosen in its menu, so it cannot be played yet |
-| Zelda: Ocarina of Time | the American version's (Rev 2) title scene, without a controller |
+| Zelda: Ocarina of Time | the American version's (Rev 2) title scene, without a controller; the first version stopped once as start was pressed at the title |
 | Star Fox 64 | the American version (Rev 1), its first mission played by hand for ten minutes, at full speed with picture and sound |
 | Mario Kart 64 | the American version, played by hand for nine minutes, until it froze in the fourth race |
 | Super Smash Bros. | the American version, its opening, title and menus, and a match of four played by hand; it froze once in a match of its own demonstration |
@@ -107,6 +107,8 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
   Gaehne D, Eru, ToT, Plush, sm64expert, dar gos, Superdavo0001, IsaacA and Dabs, from TASVideos.
 - `tools/boot_rom.py GAME.z64 OUT.z64` makes a game for the lockout chips 6103, 6105 and 6106 start on this console, which
   knows only the 6102's: `boot/start.s` goes before the game's own boot code. `study/ae350/rsp.sh` does it by itself.
+- `tools/launcher_file.py n64.program` makes the file with which [EspressoTang](https://github.com/aquasock/EspressoTang)'s `n64` prepares
+  games on the board itself, from its launcher's N64 page
 - `tools/run_test.py --rom CART.z64 FILE.core TEXT` loads both through EspressoTang and keeps what
   the cartridge prints. `tools/play.py FILE.core CART.z64` plays with the PC's keyboard: arrows
   for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
