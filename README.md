@@ -24,7 +24,7 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Zelda: Ocarina of Time | the American version's (Rev 2) title scene, without a controller |
 | Star Fox 64 | the American version (Rev 1), its first mission played by hand for ten minutes, at full speed with picture and sound |
 | Mario Kart 64 | the American version, played by hand for nine minutes, until it froze in the fourth race |
-| Super Smash Bros. | the American version's opening, with picture and sound; it stops before the title, every time |
+| Super Smash Bros. | the American version, its opening, title and menus, and a match of four played by hand; it froze once in a match of its own demonstration |
 | Banjo-Kazooie | the American version's (Rev 1) opening and its menu; it froze once at the title after buttons were pressed, perhaps by the same fault as GoldenEye and Mario Kart 64 |
 | Other games | **none has been tried** |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |

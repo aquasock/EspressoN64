@@ -97,6 +97,8 @@ static uint32_t probe(void) {
 // the list
 #define PIECE (BY_LINE ? 512 : 2048)                                       // words
 #define ROOM 1536                                       // the most that one command of the game makes, and more
+#define LITTLE 480                                      // for a small buffer: four triangles, each cut by all the planes, make 448
+static int32_t room = ROOM;
 static uint32_t *lo, *hi, *sent; static int going;
 // The program watches itself. At the first fault it stops for good, with all there is to know in hexadecimal on the game's own
 // pictures. why: 1 the RDP does not read on, 2 the game starts nothing, 3 TRY, 4 a task takes too long (trap_pc: where it was),
@@ -190,10 +192,10 @@ static void give(uint32_t* o) {
     W(0x3004) = (uint32_t)((uint8_t*)o - RAM); going = 1; seen.words += o - sent; sent = o;
 }
 // where the next piece ends: never where a command could reach past the game's buffer
-static uint32_t* mark(uint32_t* o) { return hi - o > PIECE + ROOM ? o + PIECE : hi - ROOM; }
+static uint32_t* mark(uint32_t* o) { return hi - o > PIECE + room ? o + PIECE : hi - room; }
 static uint32_t* send(uint32_t* o) {
     give(o);
-    if (hi - o <= ROOM) { rdp_reads(); o = sent = lo; going = 0; seen.wraps++; }
+    if (hi - o <= room) { rdp_reads(); o = sent = lo; going = 0; seen.wraps++; }
     geo_mark = mark(o); return o;
 }
 // which of the graphics programs: its data has its name in it, and NoN there if it draws what is nearer than the near plane
@@ -212,7 +214,8 @@ static void gfx_list(void) {
     if (d != data) { kind = kind_of(d); data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
     end &= 0xffffff; if (end <= at) end += at;           // where it ends, or how long it is
     lo = (uint32_t*)(RAM + ((at + 31) & ~31u)); hi = (uint32_t*)(RAM + (end & ~31u));
-    if (kind < 0 || !at || end > 0x800000 || hi - lo < 2 * ROOM) { seen.unknown++; say("no graphics for this\n"); return; }
+    room = hi - lo < 2 * ROOM ? LITTLE : ROOM;           // Super Smash Bros.' title has 4 KB
+    if (kind < 0 || !at || end > 0x800000 || hi - lo < 2 * LITTLE) { seen.unknown++; say("no graphics for this\n"); return; }
     geo_kind = kind; rdp_reads(); W(0x300c) = 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send; geo_poll = gfx_poll;
     uint32_t wraps = seen.wraps, *first = lo, n = 0; give(lo + (n = geo_list(RAM, dmem[TASK_DATA_PTR / 4], lo, 1 << 24)));
     if (!CHECK) return;
