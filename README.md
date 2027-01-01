@@ -23,14 +23,15 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | GoldenEye 007 | the American version's first mission, the Dam, played to its end |
 | Zelda: Ocarina of Time | the American version (Rev 2): its opening, Link's house and Kokiri Forest, played, with a file made, saved and loaded again |
 | Star Fox 64 | the American version (Rev 1), its first mission played by hand for ten minutes, at full speed with picture and sound |
-| Mario Kart 64 | the American version, played by hand for nine minutes, until it froze in the fourth race |
+| Mario Kart 64 | the American version, some races played by hand, and 20 minutes of one by script; it used to freeze, which is mended |
 | Super Smash Bros. | the American version, its opening, title and menus, and a match of four played by hand; it froze once in a match of its own demonstration |
-| Banjo-Kazooie | the American version's (Rev 1) opening and its menu; it froze once at the title after buttons were pressed, perhaps by the same fault as Mario Kart 64 |
+| Banjo-Kazooie | the American version's (Rev 1) opening and its menu; it froze once at the title after buttons were pressed, likely by the fault that is mended in Mario Kart 64, and has not since |
+| Perfect Dark | half of its first mission played by hand |
 | Donkey Kong 64 | tried by the user, works well; in its intro Donkey Kong misses a vine, as on MiSTer |
 | Other games | **none has been tried** |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |
 | Menu, loading without a PC | by [EspressoTang](https://github.com/aquasock/EspressoTang)'s launcher, from its SD card |
-| Saves | EEPROM, SRAM and Flash, to be kept on that card: SRAM was saved and loaded again on the board, the others **have only been simulated**; no Controller Pak |
+| Saves | EEPROM, SRAM and Flash, to be kept on that card: EEPROM and SRAM were saved and loaded again on the board, Flash **has only been simulated**; no Controller Pak |
 
 ### The controller
 
@@ -123,7 +124,7 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
   the cartridge prints; `--save KIND:FILE` gives it a save and keeps what it wrote. `tools/play.py FILE.core CART.z64` plays with the PC's keyboard: arrows
   for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
 - `study/ae350/sim.sh` simulates the whole console, and `study/ae350/vi_test.sh` after it checks every pixel
-  of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same;
+  of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same, also with little room for the RDP's list, `share_test.sh` that nothing is lost which the game writes beside the sound's in the same 32 bytes, `aside_test.sh` the same on the PC with random writes, and `threads_test.sh` the list of a stopped game's threads;
   `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera, `near_test.sh` there what is too near to it, `light_test.sh` lights, reflections and matrices written over, `s2d_test.sh` the 2D program's backgrounds, against what the games' own programs make of them, `cmd_test.sh` commands that few games use, for eight games' programs, and `own_test.sh` that triangles made by a game itself come through whole; `study/cpu/check.sh` checks the CPU against an interpreter with
   random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound.
   `study/rdp/wii_test.sh` checks the controller's reader against a simulated controller and finds four wrong readers;
@@ -179,7 +180,8 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
   `rsp.sh GAME.z64 OUT.z64` puts the RSP's program for games (`rsp.c`) behind a game: its graphics are
   `geo.c`'s, its sound mupen64plus-rsp-hle's as `study/rsp/port.py` changes it for this memory, which
   `study/rsp/port_test.sh JOBS.pak` checks. If it stops, it shows why in hexadecimal on the game's
-  picture; it watches its own program and variables, says on which side of the bridge's store a wrong
+  picture, and every four seconds by turns what each of the game's threads waits for and which has made a fault
+  (`threads.h` says how to read it); it watches its own program and variables, says on which side of the bridge's store a wrong
   word arose, and `DEFS=-DCHECK=1` counts wrong reads too.
   `play.py GAME.z64 FILE.core...` runs a game on the board until that happens, for `SECONDS` (50) at most.
   In simulation `BADMEM=` (`study/full/sim.cpp`) and `BADBUS=` (`soc_iss.cpp`) plant such a wrong byte on either side.

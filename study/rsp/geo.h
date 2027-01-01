@@ -9,6 +9,7 @@ extern int geo_byw;                         // Zelda's program: how near somethi
 extern int geo_204;                         // F3DEX2 2.04H: it lays the second kind of reflection on wrongly, and so do we
 extern int geo_early;                       // F3DEX before 1.0: no corners changed and no list left for another by distance, but shapes of four corners
 extern uint32_t geo_missed[8];              // the first commands that were passed over and would show: 1, the program, the command, its index, a byte each
+void geo_skipped(int index);                // a whole list was: ff and this
 extern int (*geo_program)(uint32_t text, uint32_t data);     // which of them is there, when a list goes on with another; less than 0: none that is known
 unsigned geo_list(uint8_t *rdram, uint32_t list, uint32_t *out, unsigned words);
 // between two commands, once the list has reached geo_mark: geo_send takes what there is and says where to go on

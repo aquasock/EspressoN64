@@ -203,6 +203,7 @@ static int note;
 static void missed(int op, int index) {
     uint32_t x = 0x1000000 | geo_kind << 16 | op << 8 | index; for (int i = 0; i < 8; i++) { if (geo_missed[i] == x) return; if (!geo_missed[i]) { geo_missed[i] = x; note = 150; return; } }
 }
+void geo_skipped(int index) { missed(0xff, index); }
 static uint32_t fill;
 static void box(int x, int y, int w, int h) { emit(0xf6000000 | (x + w - 1) << 14 | (y + h - 1) << 2); emit(x << 14 | y << 2); }
 static void noted(void) {

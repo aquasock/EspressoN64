@@ -5,7 +5,7 @@
 //
 // The RDP's list goes where the game's program would put it, into the task's own buffer, and to the RDP a piece at a time while
 // the rest is made. The N64's CPU works on meanwhile. So no cache line that holds anything of its own may ever be written back:
-// the list's buffer is used from its first whole line to its last, and ram_save writes a part of a line past the cache.
+// the list's buffer is used from its first whole line to its last, and what the sound code writes into a part of a line goes past the cache, at the task's end (aside.h).
 // A graphics task that is asked to yield, by signal 0, does so within 32 commands: signals 1 and 2 and BREAK. It has a stack of its
 // own, which waits with all it knows until the N64 starts it again with the flag for that. What is in the RDP's list by then is
 // given to the RDP before, so that it works on under the sound.
@@ -18,6 +18,8 @@
 #include "hle.h"
 #include "memory.h"
 #include "hexpage.h"
+#define THR_WORD(v) __builtin_bswap32(v)                // the RDRAM has the high byte first
+#include "threads.h"
 typedef volatile uint32_t v32;
 #define W(a) (*(v32*)(0xe8000000u + (a)))
 #define CSRR(n) ({ uint32_t v_; __asm__ volatile("csrr %0, " n : "=r"(v_)); v_; })
@@ -26,8 +28,8 @@ typedef volatile uint32_t v32;
 #ifndef BY_LINE
 #define BY_LINE 0                                       // 1: the cache's commands for one line, where probe() finds them right
 #endif
-#ifndef PAST_CACHE
-#define PAST_CACHE 0
+#ifndef WHOLE
+#define WHOLE 0                                         // 1: the sound code's writes as they were until log 48, whole lines given back: for share_test.sh
 #endif
 #ifndef CHECK
 #define CHECK 0                                         // each list made twice and compared with what the memory has, and more; it stops at the first fault
@@ -63,21 +65,18 @@ static void settle(void) { FENCE; W(0x8000) = 0; one(&line[16], WBINVAL); FENCE;
 static inline void past4(void* a, uint32_t p, uint32_t q, uint32_t r, uint32_t s) {
     __asm__ volatile("fence\n csrc 0x7ca, %5\n sw %1, 0(%0)\n sw %2, 4(%0)\n sw %3, 8(%0)\n sw %4, 12(%0)\n fence\n csrs 0x7ca, %5" :: "r"(a), "r"(p), "r"(q), "r"(r), "r"(s), "r"(2) : "memory");
 }
+static void past(uint8_t* d, const uint8_t* s, uint32_t n) {
+    uint32_t v[4]; memcpy(v, s, n);
+    if (n == 16) past4(d, v[0], v[1], v[2], v[3]); else if (n == 4) PAST("sw", d, v[0]); else if (n == 2) PAST("sh", d, v[0]); else PAST("sb", d, v[0]);
+}
+#define ASIDE_RAM RAM
+#define ASIDE_TABLE 0x5f200000u                         // not among the variables, which are compared after each job
+#define ASIDE_FLUSH() flush()
+#define ASIDE_PUT(to, from, n) past(to, from, n)
+#include "aside.h"
 void ram_save(uint32_t a, const void* from, unsigned n) {
-    const uint8_t* s = from; uint8_t* d = RAM + a;
     if (a >= 0x800000 || n > 0x800000 - a) { seen.trouble++; return; }
-    while (n) {
-        unsigned k = 32 - ((uintptr_t)d & 31); if (k > n) k = n; n -= k;
-        if (k == 32 || !PAST_CACHE) { memcpy(d, s, k); d += k; s += k; continue; }
-        if (k == 32) { memcpy(d, s, 32); d += 32; s += 32; continue; }
-        one(d, WBINVAL);
-        while (k) {
-            unsigned m = k >= 16 && !((uintptr_t)d & 3) ? 16 : k >= 4 && !((uintptr_t)d & 3) ? 4 : k >= 2 && !((uintptr_t)d & 1) ? 2 : 1;
-            uint32_t v[4]; memcpy(v, s, m);
-            if (m == 16) past4(d, v[0], v[1], v[2], v[3]); else if (m == 4) PAST("sw", d, v[0]); else if (m == 2) PAST("sh", d, v[0]); else PAST("sb", d, v[0]);
-            d += m; s += m; k -= m;
-        }
-    }
+    if (WHOLE) memcpy(RAM + a, from, n); else aside_save(a, from, n);
 }
 static inline uint32_t peek(const volatile void* p) {  // what the memory has, whatever the cache holds
     uint32_t v; __asm__ volatile("fence\n csrc 0x7ca, %2\n lw %0, 0(%1)\n fence\n csrs 0x7ca, %2" : "=&r"(v) : "r"(p), "r"(2) : "memory"); return v;
@@ -97,13 +96,14 @@ static uint32_t probe(void) {
 // the list
 #define PIECE (BY_LINE ? 512 : 2048)                                       // words
 #define ROOM 1536                                       // the most that one command of the game makes, and more
-#define LITTLE 480                                      // for a small buffer: four triangles, each cut by all the planes, make 448
+#define LITTLE 480                                      // for a small buffer: four triangles, each cut by all the planes, make 448. Perfect Dark's first tasks have 512 words
 static int32_t room = ROOM;
 static uint32_t *lo, *hi, *sent; static int going;
 // The program watches itself. At the first fault it stops for good, with all there is to know in hexadecimal on the game's own
 // pictures. why: 1 the RDP does not read on, 2 the game starts nothing, 3 TRY, 4 a task takes too long (trap_pc: where it was),
 // 5 a trap, 6 the RDP is not where the list ends, 7 DMEM read twice differs, 8 a list is not the same made twice, 9 the program changed
-// 10 the time for counting is over, 11 the program or its variables are not what they were (WATCH). 2 with WATCH: three seconds without a job after 100 pictures.
+// 10 the time for counting is over, 11 the program or its variables are not what they were (WATCH), 12 a graphics program that is not known,
+// 13 a graphics task with no room for the RDP's list (st 33 and 34: its end and start). 2 with WATCH: three seconds without a job after 100 pictures.
 // With CHECK, what idle() and the lists made twice have counted, in st:
 //  0 MB read from the DDR3, 1 words wrong, of these 2 right when read again from the cache, 3 right when fetched again, 4 wrong still
 //  5 thousands of rounds of a sum in registers, 6 wrong; 7 thousands of loads from the first cache, 8 wrong; 9 lists wrong
@@ -151,6 +151,11 @@ static uint32_t since;
 static void stall(uint32_t why);
 static void watched(void) { if (!st[0]) return; st[1] = turns; st[2] = last_kind; st[3] = sim ? 0 : (TIME(0) - since) / 68181818; stall(11); }
 static void unkept(void) { uint32_t n = st - __bss_start; same(__bss_start, VARS, n); same(st + 36, VARS + n + 36, vars_end - st - 36); watched(); }
+// before the first picture no list has named one: take what the game's lists in the memory name, 16 bits a point and 320 wide
+static void images(void) {
+    int n = 0; flush(); W(0x8000) = 0; FENCE; const uint32_t* r = (uint32_t*)RAM;
+    for (uint32_t i = 0; i < 0x1ffffe && n < 4; i++) if (r[i] == THR_WORD(0xff10013f)) { uint32_t a = THR_WORD(r[i + 1]), p = a & 0x7fffff, k = 0; if (a >> 24 & 0x5f || p < 0x400 || p & 63 || p >= 0x7d0000) continue; while (k < n && geo_image[k] != p) k++; if (k == n) geo_image[n++] = p; }
+}
 static void stall(uint32_t why) {
     static uint32_t w[60]; __asm__ volatile("csrci mstatus, 8"); if (!sim) alarm(0);
     for (int i = 0; i < 60; i++) w[i] = 0xeeeeeeee;
@@ -163,7 +168,11 @@ static void stall(uint32_t why) {
     paint(w);                                           // first without the console's registers: the way there may be what is stuck
     w[14] = W(0x3004); w[15] = W(0x3008); w[16] = W(0x300c); w[17] = W(0x2010);
     if (sim) { say("stall "); for (int i = 0; i < 56; i++) hex(w[i]); say("\n"); }
-    for (;;) { paint(w); for (uint32_t t = CSRR("mcycle"); CSRR("mcycle") - t < 750000000; ) ; }
+    static uint32_t page[56]; static const uint32_t none[4]; if (!memcmp(geo_image, none, 16)) images();
+    for (uint32_t i = 0; ; i++) {                       // four seconds of each page; the threads are looked for anew each time, as the game may go on
+        if (i % 8 == 4 || sim) { flush(); W(0x8000) = 0; FENCE; threads((uint32_t*)RAM, page, seen.unknown << 16 | (seen.yields & 0xffff)); if (sim) { say("threads "); for (int k = 0; k < 56; k++) hex(page[k]); say("\n"); for (;;) ; } }
+        paint(i % 8 < 4 ? w : page); for (uint32_t t = CSRR("mcycle"); CSRR("mcycle") - t < 750000000; ) ;
+    }
 }
 void caught(void) { stall(trap_why >> 31 ? 4 : 5); }    // from rsp.S
 // graphics on its own stack: gfx_go() is over when the list is made, or, with held set, when the N64 has asked for the RSP
@@ -218,6 +227,13 @@ static int kind_of(uint32_t text, uint32_t data) {
     uint32_t c = crc(text); if (c == 0x1c4f7869) { geo_near = 0; return 3; }        // Perfect Dark's, which has no name
     st[34] = c; return -1;
 }
+// a task whose buffer is too small for what geo.c may put there is not drawn. The RDP's interrupt is made all the same, for without it
+// the game waits for good, and ff 01 is drawn into the corner of the next pictures; with no room even for that it stops (13)
+static void skipped(uint32_t at, uint32_t end) {
+    seen.unknown++; say("no graphics for this\n"); st[34] = at; st[33] = end;
+    if (!at || end > 0x800000 || hi - lo < 8) stall(13);
+    geo_skipped(1); rdp_reads(); W(0x300c) = 1; lo[0] = THR_WORD(0xe9000000); lo[1] = 0; sent = lo; going = 0; give(lo + 2);
+}
 static void gfx_list(void) {
     static uint32_t data = 1; static int kind, near, byw, early, v204; uint32_t at = dmem[TASK_OUTPUT_BUFF / 4] & 0x7fffff, end = dmem[TASK_OUTPUT_BUFF_SIZE / 4], d = dmem[TASK_UCODE_DATA / 4] & 0x7fffff, u = dmem[TASK_UCODE / 4] & 0x7fffff;
     if (d != data) { kind = kind_of(u, d); near = geo_near; byw = geo_byw; early = geo_early; v204 = geo_204; data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
@@ -225,7 +241,7 @@ static void gfx_list(void) {
     lo = (uint32_t*)(RAM + ((at + 31) & ~31u)); hi = (uint32_t*)(RAM + (end & ~31u));
     room = hi - lo < 2 * ROOM ? LITTLE : ROOM;           // Super Smash Bros.' title has 4 KB
     if (kind < 0) stall(12);                            // with its sum, for it would draw nothing at all
-    if (!at || end > 0x800000 || hi - lo < 2 * LITTLE) { seen.unknown++; say("no graphics for this\n"); return; }
+    if (!at || end > 0x800000 || hi - lo < LITTLE + 32) { skipped(at, end); return; }
     geo_kind = kind; geo_near = near; geo_byw = byw; geo_early = early; geo_204 = v204; geo_program = kind_of; rdp_reads(); W(0x300c) = 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send; geo_poll = gfx_poll;
     uint32_t wraps = seen.wraps, *first = lo, n = 0; give(lo + (n = geo_list(RAM, dmem[TASK_DATA_PTR / 4], lo, 1 << 24)));
     static uint32_t told; while (sim && told < 8 && geo_missed[told]) { say("passed over "); hex(geo_missed[told++]); say("\n"); }
@@ -279,7 +295,8 @@ static void idle(int start) {
 }
 int rsp(void) {
     sim = CSRR("mimpid") == 0x53494d; __asm__ volatile("csrs 0x7ca, %0\n fence.i\n csrs mstatus, %1" :: "r"(3), "r"(0x6000));
-    probed = PAST_CACHE || BY_LINE ? probe() : 0; by_line = BY_LINE && !probed; trapped = 0; say(by_line ? "the RSP's program, cache by the line\n" : "the RSP's program, cache as a whole\n");
+    probed = BY_LINE ? probe() : 0; by_line = BY_LINE && !probed; trapped = 0; say(by_line ? "the RSP's program, cache by the line\n" : "the RSP's program, cache as a whole\n");
+    memset(aside_tab, 0, 2 * ASIDE_LINES * sizeof *aside_tab);
     unsigned* r = &reg; hle_init(&H, RAM, (uint8_t*)dmem, (uint8_t*)imem, r, r, r, r, r, &status, r, r, r, r, r, r, r, r, r, r, r, r, 0);
     H.hle_gfx = 1; sum0 = sum(); if (WATCH) { memcpy(COPY, _start, (__data_start - _start) * 4); far(); } if (CHECK) idle(1); if (!sim) { alarm(0); __asm__ volatile("csrs mie, %0\n csrsi mstatus, 8" :: "r"(128)); }
     for (;;) {
@@ -301,7 +318,7 @@ int rsp(void) {
         if (k == 1 && dmem[TASK_FLAGS / 4] & 1) { if (held) gfx_go(); status = SP_STATUS_TASKDONE; }     // goes on with what it was at
         else { if (k == 1) held = 0; hle_execute(&H); }
         int yields = k == 1 && held;
-        flush(); settle(); t = CSRR("mcycle") - t; seen.tasks[k] += !yields; seen.cycles[k] += t; seen.yields += yields;
+        flush(); aside_end(); settle(); t = CSRR("mcycle") - t; seen.tasks[k] += !yields; seen.cycles[k] += t; seen.yields += yields;
         if (CHECK && !(turns & 15) && sum() != sum0) stall(9);
         if (!sim) alarm(0);
         if (trapped) { say("trap "); num(trap_why); hex(trap_pc); say("\n"); trapped = 0; seen.trouble++; }

@@ -1,23 +1,31 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The N64's memory for the sound code (port.py), its high byte first. On the AE350 (ram_save in study/ae350/rsp.c) nothing is
-// written but the bytes asked for: the N64's CPU may have others of the same cache line in use.
+// written but the bytes asked for, as the N64's CPU may have others of the same cache line in use; a part of a line waits till the
+// task's end (study/ae350/aside.h), and ram_kept says where a read has to ask for it.
 #pragma once
 #include <string.h>
 #ifdef __riscv
 #include "a25.h"
 static inline uint32_t ram_swap(uint32_t v) { A25_BSWAP32(v); return v; }
-void ram_save(uint32_t a, const void* from, unsigned n);                        // bytes as they stand in the memory
-#define RAM_SAVE(h, a, p, n) ram_save(a, p, n)
 #else
 static inline uint32_t ram_swap(uint32_t v) { return __builtin_bswap32(v); }
+#endif
+#if defined __riscv || defined ASIDE                                           // ASIDE: the same on the PC, for port_test.sh
+void ram_save(uint32_t a, const void* from, unsigned n);                        // bytes as they stand in the memory
+#define RAM_SAVE(h, a, p, n) ram_save(a, p, n)
+extern uint32_t ram_kept[32]; void ram_load(uint32_t a, void* to, unsigned n);
+#define RAM_KEPT(a) __builtin_expect(ram_kept[((a) & 0xffffff) >> 10 & 31] >> (((a) & 0xffffff) >> 5 & 31) & 1, 0)
+#else
+#define RAM_KEPT(a) 0
+#define ram_load(a, to, n) (void)0
 #define RAM_SAVE(h, a, p, n) memcpy((h)->dram + (a), p, n)
 #endif
 typedef uint32_t __attribute__((may_alias)) ram_word; typedef uint16_t __attribute__((may_alias)) ram_half;        // the callers' arrays are of other types
 static inline uint16_t ram_swap16(uint16_t v) { return v >> 8 | v << 8; }
 static inline uint32_t* ram_at(struct hle_t* h, uint32_t a) { return (uint32_t*)(h->dram + (a & 0xffffff)); }
-static inline uint8_t ram_get8(struct hle_t* h, uint32_t a) { return h->dram[a & 0xffffff]; }
-static inline uint16_t ram_get16(struct hle_t* h, uint32_t a) { return ram_swap16(*(ram_half*)(h->dram + (a & 0xfffffe))); }
-static inline uint32_t ram_get32(struct hle_t* h, uint32_t a) { return ram_swap(*(ram_word*)(h->dram + (a & 0xfffffc))); }
+static inline uint8_t ram_get8(struct hle_t* h, uint32_t a) { if (RAM_KEPT(a)) { uint8_t v; ram_load(a & 0xffffff, &v, 1); return v; } return h->dram[a & 0xffffff]; }
+static inline uint16_t ram_get16(struct hle_t* h, uint32_t a) { if (RAM_KEPT(a)) { uint16_t v; ram_load(a & 0xfffffe, &v, 2); return ram_swap16(v); } return ram_swap16(*(ram_half*)(h->dram + (a & 0xfffffe))); }
+static inline uint32_t ram_get32(struct hle_t* h, uint32_t a) { if (RAM_KEPT(a)) { uint32_t v; ram_load(a & 0xfffffc, &v, 4); return ram_swap(v); } return ram_swap(*(ram_word*)(h->dram + (a & 0xfffffc))); }
 static inline void ram_put8(struct hle_t* h, uint32_t a, uint8_t v) { RAM_SAVE(h, a & 0xffffff, &v, 1); }
 static inline void ram_put16(struct hle_t* h, uint32_t a, uint16_t v) { v = ram_swap16(v); RAM_SAVE(h, a & 0xfffffe, &v, 2); }
 static inline void ram_put32(struct hle_t* h, uint32_t a, uint32_t v) { v = ram_swap(v); RAM_SAVE(h, a & 0xfffffc, &v, 4); }
