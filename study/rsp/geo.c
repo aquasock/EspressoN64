@@ -4,7 +4,7 @@
 #include "geo.h"
 #include "s2d.h"
 #include <string.h>
-struct geo_count geo_n; int (*geo_program)(uint32_t text, uint32_t data); int geo_kind, geo_nolight, geo_near = 1, geo_byw, geo_early, geo_204, geo_five; uint32_t geo_missed[8]; void (*geo_draw)(const float *, const float *, const float *);
+struct geo_count geo_n; int (*geo_program)(uint32_t text, uint32_t data); int geo_kind, geo_nolight, geo_near = 1, geo_byw, geo_early, geo_204, geo_106, geo_five; uint32_t geo_missed[8]; void (*geo_draw)(const float *, const float *, const float *);
 #ifdef COUNT
 #define N(x) x
 #else
@@ -153,9 +153,10 @@ static inline int facing(const V *a, const V *b, const V *c) {
     const int back = geo_kind == 2 ? 0x400 : 0x2000, front = geo_kind == 2 ? 0x200 : 0x1000;
     return !((mode & back && s >= 0) || (mode & front && s <= 0));
 }
+static const V *both;                                  // whose colour the two halves of a shape of four corners have
 static void tri(int i, int j, int k) {
     if ((unsigned)i > 79 || (unsigned)j > 79 || (unsigned)k > 79) return;
-    const V *a = vb + i, *b = vb + j, *c = vb + k; N(geo_n.tri++); flat = mode & (geo_kind == 2 ? 0x200000 : 0x200) || geo_five && !geo_kind ? 0 : a;
+    const V *a = vb + i, *b = vb + j, *c = vb + k; N(geo_n.tri++); flat = mode & (geo_kind == 2 ? 0x200000 : 0x200) || geo_five && !geo_kind ? 0 : both ? both : a;
     if (a->clip & b->clip & c->clip & 0x3f) { N(geo_n.rejected++); return; }
     if (!((a->clip | b->clip | c->clip) & 0x50)) { if (facing(a, b, c)) setup(a, b, c); else N(geo_n.culled++); return; }
     V p[12]; p[0] = *a; p[1] = *b; p[2] = *c; int n = 3; N(geo_n.clipped++);
@@ -191,10 +192,11 @@ static void modify(unsigned i, int what, uint32_t x) {
     if (what == 0x10) { v->r = x >> 24; v->g = x >> 16 & 255; v->b = x >> 8 & 255; v->a = x & 255; } else if (what == 0x14) { v->s = (int16_t)(x >> 16); v->t = (int16_t)x; }
     else if (what == 0x18) { v->sx = (int16_t)(x >> 16)*.25f; v->sy = (int16_t)x*.25f; } else if (what == 0x1c) v->sz = (int32_t)x*(1.f/2048);
 }
-// a shape of four corners, cut where its diagonal is the less high one on the screen
+// a shape of four corners, cut where its diagonal is the less high one on the screen; without smooth shading all of it has the second one's colour
 static void four(unsigned i, unsigned j, unsigned k, unsigned l) {
-    if (i > 79 || j > 79 || k > 79 || l > 79) return; float p = vb[i].sy - vb[k].sy, q = vb[j].sy - vb[l].sy; if (p < 0) p = -p; if (q < 0) q = -q;
+    if (i > 79 || j > 79 || k > 79 || l > 79) return; float p = vb[i].sy - vb[k].sy, q = vb[j].sy - vb[l].sy; if (p < 0) p = -p; if (q < 0) q = -q; both = vb + j;
     if (p > q) { tri(j, k, l); tri(i, j, l); } else if (geo_five) { tri(i, k, l); tri(i, j, k); } else { tri(i, j, k); tri(i, k, l); }
+    both = 0;
 }
 // nearer than this? Then the list goes on elsewhere. Zelda's program looks at W, the others at the screen's depth
 static int nearer(unsigned i, uint32_t x) { return i < 80 && (geo_byw ? (int)vb[i].w < (int32_t)x : (int32_t)(vb[i].sz*2048) < (int32_t)x); }
@@ -214,13 +216,28 @@ static void noted(void) {
     for (int d = 0; d < 5; d++) for (int i = 0; i < 15; i++) if (font[x >> (16 - 4*d) & 15] >> (14 - i) & 1) box(18 + d*8 + i%3*2, 18 + i/3*2, 2, 2);
     emit(0xe7000000); emit(0); emit(0xf7000000); emit(fill); emit(0xef000000 | (omh & 0xffffff)); emit(oml);
 }
-// the 2D program: its backgrounds, and nothing yet of its sprites
+// the 2D program: backgrounds and sprites
 static uint32_t word(uint32_t a) { return W(a); }
 static void rest(void) { if (o >= geo_mark) o = geo_send(o); }
 static struct s2d two = { .word = word, .phys = phys, .emit = emit, .rest = rest };
-static void background(uint32_t p, int copy) { two.x0 = sc[0]*4; two.y0 = sc[1]*4; two.x1 = sc[2]*4; two.y1 = sc[3]*4; two.old = 1; (copy ? s2d_copy : s2d_1cyc)(&two, p); }
+static void edges(void) { two.x0 = sc[0]*4; two.y0 = sc[1]*4; two.x1 = sc[2]*4; two.y1 = sc[3]*4; two.copy = omh >> 21 & 1; }
+static void background(uint32_t p, int copy) { edges(); two.late = !geo_106; (copy ? s2d_copy : s2d_1cyc)(&two, p); }
 // another program takes the list over: what it finds where it was are the matrices, the segments, the scissor and the RDP's modes
-static void program(uint32_t text, uint32_t data) { int k = geo_program ? geo_program(text, data) : -1; if (k < 0) { missed(0xff, 0); return; } geo_kind = k; mode = 0; nl = 1; dirty = 3; two.mode = 0; }
+// two triangles without depth or shade, whatever the modes of the 3D programs say
+static void sprite(uint32_t p) {
+#ifdef FABRIC
+    const int k = omh & 0x80000 ? 1 : 2;                // setup.v halves S and T along with 1/w, which shows where the texture does not go by perspective
+#else
+    const int k = 1;
+#endif
+    struct s2d_corner c[4]; V q[4]; if (!s2d_sprite(&two, p, c)) return; memset(q, 0, sizeof q);
+    for (int i = 0; i < 4; i++) { q[i].sx = c[i].x*.25f; q[i].sy = c[i].y*.25f; q[i].s = c[i].s*k; q[i].t = c[i].t*k; q[i].iw = 1; }
+    const uint32_t m = mode; const int x = texon, t = tile; mode = 0; texon = 1; tile = two.tile; flat = 0;
+    // the highest corner with its two neighbours, then the one opposite: which of them it can be the program takes from the signs of C and D
+    int a = (two.m[2] ^ two.m[3]) < 0; if (two.m[3] < 0) a = 3 - a; if (q[a].sy >= q[3-a].sy) a = 3 - a; const int b = a == 0 || a == 3, d = 3 - b;
+    setup(q+a, q+b, q+d); setup(q+3-a, q+b, q+d); mode = m; texon = x; tile = t;
+}
+static void program(uint32_t text, uint32_t data) { int k = geo_program ? geo_program(text, data) : -1; if (k < 0) { missed(0xff, 0); return; } geo_kind = k; mode = 0; nl = 1; dirty = 3; omh = 0x080cff; oml = 0; s2d_reset(&two); }      // what every program starts with
 // a triangle that the game has made itself, for the RDP as it is: a word with each RDPHALF_1 and RDPHALF_CONT, the last with
 // RDPHALF_2. GoldenEye draws its skies so. It goes out in one piece, and only if it is whole: the RDP would take what follows for its rest
 static uint32_t own[44]; static int owns;
@@ -232,7 +249,7 @@ static void own_word(uint32_t w, int last) {
 }
 unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
     uint32_t st[32], half = 0; int d = 0; R = rdram; o = o0 = out; oe = out + words; sp = 0; memset(seg, 0, sizeof seg); mode = 0; nl = 1; texon = 1; tile = 0; fm = fo = 0; ts = tt = 1.f/64; dirty = 3; sc[0] = sc[1] = 0; sc[2] = 320; sc[3] = 240; omh = oml = 0;
-    memset(vb, 0, sizeof vb); memset(look, 0, sizeof look); two.mode = 0; owns = 0; if (geo_kind != 2) look[0][1] = look[1][0] = 127;     // what the programs start with: the older ones have S go up and T sideways
+    memset(vb, 0, sizeof vb); memset(look, 0, sizeof look); omh = 0x080cff; oml = 0; s2d_reset(&two); owns = 0; if (geo_kind != 2) look[0][1] = look[1][0] = 127;     // what the programs start with: the older ones have S go up and T sideways
     unsigned left = 400000; pc &= 0x7fffff;
     while (left--) {
         if (o >= geo_mark) o = geo_send(o);
@@ -265,7 +282,15 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
         if (geo_kind >= 4) {                            // S2DEX: what it has in common with the others goes on below
             if (op == (new ? 9 : 1) || op == (new ? 10 : 2)) { background(phys(b), op == (new ? 10 : 2)); continue; }
             if (op == (new ? 11 : 0xb1)) { two.mode = b; continue; }
-            if (new ? op < 0xdb || op == 0xdc : op < 6 || op > 6 && op < 0xb8 || op == 0xbb || op == 0xbd || op >= 0xbe && op < 0xe0) { if (op && op != 0xbe) missed(op, 0); continue; }
+            if (op == (new ? 0xdc : 5) && ((a & 0xffff) == 0 || (a & 0xffff) == 2)) { s2d_matrix(&two, phys(b), !(a & 0xffff)); continue; }
+            if (op == (new ? 0xdb : 0xbc) && (new ? a >> 16 & 255 : a & 255) == 8) { two.held[(new ? a : a >> 8) >> 2 & 3] = b; continue; }
+            if (op == 0xe4 && (W(pc) >> 24) == (new ? 4 : 0xb0)) {             // SELECT_DL: a list that loads something, unless the game says it is there
+                const uint32_t m = W(pc + 4), to = (W(pc) & 0xffff) << 16 | (a & 0xffff); uint32_t* held = &two.held[a >> 18 & 3]; const int stay = W(pc) >> 16 & 1; pc += 8;
+                if ((*held & m) != b) { *held = (*held & ~m) | (b & m); if (!stay && d < 32) st[d++] = pc; pc = phys(to); } continue;
+            }
+            { int k = new ? (op >= 5 && op <= 8 ? op - 4 : op == 1 ? 11 : op == 2 ? 10 : op == 0xda ? 12 : 0) : op >= 0xc1 && op <= 0xc4 ? op - 0xc0 : op == 3 ? 11 : op == 4 ? 10 : op == 0xb2 ? 12 : 0;
+              if (k) { uint32_t p = phys(b); if (k < 10) { s2d_load(&two, p); p += 24; if (k == 1) continue; } edges(); if (k % 8 == 2) sprite(p); else s2d_rect(&two, p, k % 8 == 4); continue; } }
+            if (new ? op < 0xdb || op == 0xdc : op < 6 || op > 6 && op < 0xb8 || op == 0xbb || op == 0xbd || op >= 0xbe && op < 0xe0) { if (op && !(new ? op == 0xd9 : op >= 0xb5 && op < 0xc0)) missed(op, 0); continue; }      // it does nothing with the others' commands
         }
         if (new) switch (op) {
             case 1: { int n = (a >> 12) & 255, e = (a >> 1) & 127; if (e >= n) vertices(phys(b), n, e - n); break; }

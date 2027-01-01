@@ -47,7 +47,7 @@ void cmd_list(uint8_t* m, uint32_t at, int kind, int byw) {
     LOAD(1); TRI(0, 1, 2); LOAD(2); TRI(0, 1, 3); MODEL(d + 64); LOAD(1); TRI(0, 1, 2);
     if (five) { C(0xb5000000, 0x00050f0a); C(0xb5000000, 0x050f0a00); C(0xb1000002, 0x00000001); LOAD(0); C(0x0419083f, d + 0x280); MODE(0x5, 0); TRI(0, 1, 7); }      // its four corners; b1, which does nothing; corners loaded behind others, and no colour of one corner for all
     else if (old) { C(0xb5000000, 0x000a1e14); C(0xb5000000, 0x0a1e1400); }      // four corners
-    if (kind == 1) { C(0xb5000000, 0x00020406); C(0xb5000000, 0x02040600); }      // F3DEX 0.95 has it, the later ones not
+    if (kind == 1) { C(0xb5000000, 0x00020406); C(0xb5000000, 0x02040600); LOAD(0); C(0x0400103f + (4 << 17), d + 0x280); MODE(0x5, 0); C(0xb5000000, 0x000a0406); C(0xb5000000, 0x0a000604); }      // F3DEX 0.95 has it, the later ones not; without smooth shading both halves have the second corner's colour
     C(0xe9000000, 0); END;
 }
 // red, green, blue, S and T of the corner it begins with, the top, the bottom, x at the top, the depth
