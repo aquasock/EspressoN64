@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The N64's memory for the sound code (port.py), its high byte first. On the AE350 (ram_save in study/ae350/rsp.c) nothing is
 // written but the bytes asked for: the N64's CPU may have others of the same cache line in use.
 #pragma once

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """port.py SRC OUT: mupen64plus-rsp-hle's sources for the AE350 in the console. They take the N64's memory for words in the
 processor's own order; there the high byte stands first, and what the N64's CPU has in the same cache line as a result must
 not be written back. So every access to that memory goes through ram.h; DMEM and the sound code's buffers stay as they are."""

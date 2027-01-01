@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-2.0-or-later
 // 56 words in hexadecimal, white on blue, on a picture of 16-bit points in the N64's memory: 14 rows of 4
 #pragma once
 #include <stdint.h>

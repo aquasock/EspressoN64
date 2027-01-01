@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 # rsp.c's start, at 5C00_0000. A trap or the alarm: noted, and caught() ends it.
     .section .text.start, "ax"
     .globl _start

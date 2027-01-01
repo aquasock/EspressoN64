@@ -8,6 +8,7 @@
 | `study/ae350/ahb_*.v` and the ties of the AE350 in `study/ae350/ae350_rsp.v` | EspressoTang at `e2d8907`, from TinyVCMI and TinyNES, changed here | GPL-3.0-only |
 | `rtl/gowin/dvi_tx.v` | TinyVCMI | GPL-3.0-only |
 | `rtl/hdmi/` but for `hdmi_sound.sv`, which is made here | [hdl-util/hdmi](https://github.com/hdl-util/hdmi), Copyright (c) 2019 Sameer Puri, through EspressoTang at `e2d8907`, which changed `hdmi.sv` for the pixel clock's timing | MIT, `rtl/hdmi/LICENSE-MIT` |
+| `study/rsp/s2d.c`, the 2D program's backgrounds | `src/uCodes/S2DEX.cpp` of [GLideN64](https://github.com/gonetz/GLideN64) at `a04081ad6a966a9413bea63a55f502e0dc98bb18`, by Sergey Lipskiy (gonetz) and its contributors, changed here | GPL-2.0-only, `LICENSES/GPL-2.0.txt` |
 | `fpga/nextpnr/`, changes to [nextpnr](https://github.com/YosysHQ/nextpnr) | made here | ISC, as nextpnr |
 | `fpga/apicula/`, a change to [Apicula](https://github.com/YosysHQ/apicula) | made here | MIT, as Apicula |
 

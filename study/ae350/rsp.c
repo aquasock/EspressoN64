@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The RSP's work on the AE350. When the N64 starts its RSP this reads the task from DMEM and does it itself: graphics with
 // study/rsp/geo.c, sound and the rest with mupen64plus-rsp-hle as study/rsp/port.py changes it. The task's end is what a game's own
 // program does, signal 2 and BREAK. rsp.S starts it, rsp.sh builds it, ae350_rsp.v says where everything is.
@@ -204,19 +204,20 @@ static int kind_of(uint32_t data) {
     char t[0x800]; for (int i = 0; i < 0x800; i++) t[i] = RAM[(data + i) & 0x7fffff];
     for (int i = 0; i < 0x7c0; i++) {
         if (!memcmp(t + i, "RSP SW Version", 14)) return 0;
+        if (!memcmp(t + i, "RSP Gfx", 7)) { for (int k = i + 7; k < i + 24; k++) if (!memcmp(t + k, "S2DEX", 5)) { for (; k < i + 60; k++) if (!memcmp(t + k, " 2.", 3)) return 4; return 5; } }    // "RSP Gfx ucode" or "RSP Gfx[Safe]"
         if (!memcmp(t + i, "RSP Gfx ucode ", 14)) { for (int k = i + 14; k < i + 40; k++) if (!memcmp(t + k, "NoN", 3)) geo_near = 0;
             for (int k = i + 14; k < i + 60; k++) if (!memcmp(t + k, " 2.", 3)) return 2; return 1; }
     }
     return -1;
 }
 static void gfx_list(void) {
-    static uint32_t data = 1; static int kind; uint32_t at = dmem[TASK_OUTPUT_BUFF / 4] & 0x7fffff, end = dmem[TASK_OUTPUT_BUFF_SIZE / 4], d = dmem[TASK_UCODE_DATA / 4] & 0x7fffff;
-    if (d != data) { kind = kind_of(d); data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
+    static uint32_t data = 1; static int kind, near; uint32_t at = dmem[TASK_OUTPUT_BUFF / 4] & 0x7fffff, end = dmem[TASK_OUTPUT_BUFF_SIZE / 4], d = dmem[TASK_UCODE_DATA / 4] & 0x7fffff;
+    if (d != data) { kind = kind_of(d); near = geo_near; data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
     end &= 0xffffff; if (end <= at) end += at;           // where it ends, or how long it is
     lo = (uint32_t*)(RAM + ((at + 31) & ~31u)); hi = (uint32_t*)(RAM + (end & ~31u));
     room = hi - lo < 2 * ROOM ? LITTLE : ROOM;           // Super Smash Bros.' title has 4 KB
     if (kind < 0 || !at || end > 0x800000 || hi - lo < 2 * LITTLE) { seen.unknown++; say("no graphics for this\n"); return; }
-    geo_kind = kind; rdp_reads(); W(0x300c) = 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send; geo_poll = gfx_poll;
+    geo_kind = kind; geo_near = near; geo_program = kind_of; rdp_reads(); W(0x300c) = 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send; geo_poll = gfx_poll;
     uint32_t wraps = seen.wraps, *first = lo, n = 0; give(lo + (n = geo_list(RAM, dmem[TASK_DATA_PTR / 4], lo, 1 << 24)));
     if (!CHECK) return;
     n = sent - lo; rdp_reads(); if (seen.wraps != wraps) return;       // what it began with is written over

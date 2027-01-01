@@ -1,9 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-2.0-or-later
 // A Nintendo 64 display list done by a CPU instead of the RSP: matrices, vertices, lighting, clipping, culling
 // and the RDP's triangle commands with their edges and slopes. Written for this measurement.
 #include "geo.h"
+#include "s2d.h"
 #include <string.h>
-struct geo_count geo_n; int geo_kind, geo_nolight, geo_near = 1; void (*geo_draw)(const float *, const float *, const float *);
+struct geo_count geo_n; int (*geo_program)(uint32_t data); int geo_kind, geo_nolight, geo_near = 1; void (*geo_draw)(const float *, const float *, const float *);
 #ifdef COUNT
 #define N(x) x
 #else
@@ -178,16 +179,24 @@ static void insert(uint32_t at, uint32_t v) {
     if (at > 60) return; float *c = &C[0][0] + (at & 28) / 2;
     for (int k = 0; k < 2; k++, v <<= 16) { uint32_t x = fx(c[k]); x = at & 32 ? (x & 0xffff0000) | v >> 16 : (v & 0xffff0000) | (x & 0xffff); c[k] = (int32_t)x * (1.f/65536); }
 }
+// the 2D program: its backgrounds, and nothing yet of its sprites
+static uint32_t word(uint32_t a) { return W(a); }
+static void rest(void) { if (o >= geo_mark) o = geo_send(o); }
+static struct s2d two = { .word = word, .phys = phys, .emit = emit, .rest = rest };
+static void background(uint32_t p, int copy) { two.x0 = sc[0]*4; two.y0 = sc[1]*4; two.x1 = sc[2]*4; two.y1 = sc[3]*4; two.old = 1; (copy ? s2d_copy : s2d_1cyc)(&two, p); }
+// another program takes the list over: what it finds where it was are the matrices, the segments, the scissor and the RDP's modes
+static void program(uint32_t data) { int k = geo_program ? geo_program(data) : -1; if (k < 0) return; geo_kind = k; mode = 0; nl = 1; dirty = 3; two.mode = 0; }
 unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
-    uint32_t st[32]; int d = 0; R = rdram; o = o0 = out; oe = out + words; sp = 0; memset(seg, 0, sizeof seg); mode = 0; nl = 1; texon = 1; tile = 0; fm = fo = 0; ts = tt = 1.f/64; dirty = 3; sc[0] = sc[1] = 0; sc[2] = 320; sc[3] = 240; omh = oml = 0;
-    memset(vb, 0, sizeof vb); memset(look, 0, sizeof look); if (geo_kind != 2) look[0][1] = look[1][0] = 127;     // what the programs start with: the older ones have S go up and T sideways
+    uint32_t st[32], half = 0; int d = 0; R = rdram; o = o0 = out; oe = out + words; sp = 0; memset(seg, 0, sizeof seg); mode = 0; nl = 1; texon = 1; tile = 0; fm = fo = 0; ts = tt = 1.f/64; dirty = 3; sc[0] = sc[1] = 0; sc[2] = 320; sc[3] = 240; omh = oml = 0;
+    memset(vb, 0, sizeof vb); memset(look, 0, sizeof look); two.mode = 0; if (geo_kind != 2) look[0][1] = look[1][0] = 127;     // what the programs start with: the older ones have S go up and T sideways
     unsigned left = 400000; pc &= 0x7fffff;
     while (left--) {
         if (o >= geo_mark) o = geo_send(o);
         if (geo_poll && !(left & 31)) geo_poll(o);
         uint32_t a = W(pc), b = W(pc+4), op = a >> 24; pc += 8; N(geo_n.cmd++);
+        const int new = geo_kind == 2 || geo_kind == 4;
         if (op >= 0xe4 && op != 0xe6 && op != 0xe7 && op != 0xe8 && op != 0xe9 || op == 0xe2 || op == 0xe3) {     // the RDP's own
-            if (geo_kind == 2 && (op == 0xe2 || op == 0xe3)) { int len = (a & 255) + 1; modes(op == 0xe3, 32 - ((a >> 8) & 255) - len, len, b); continue; }
+            if (new && (op == 0xe2 || op == 0xe3)) { int len = (a & 255) + 1; modes(op == 0xe3, 32 - ((a >> 8) & 255) - len, len, b); continue; }
             if (op == 0xe4 || op == 0xe5) { emit(a); emit(b); emit(W(pc+4)); emit(W(pc+12)); N(geo_n.rect++);
 #ifdef COUNT
                 double x1 = (a >> 12 & 0xfff)/4., y1 = (a & 0xfff)/4., x0 = (b >> 12 & 0xfff)/4., y0 = (b & 0xfff)/4.; if (x1 > sc[2]) x1 = sc[2]; if (y1 > sc[3]) y1 = sc[3]; if (x1 > x0 && y1 > y0) pixels((x1-x0)*(y1-y0));
@@ -204,7 +213,14 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
             emit(a); emit(op >= 0xfd ? phys(b) : b); continue;
         }
         if (op >= 0xe6 && op <= 0xe9) { emit(a); emit(b); continue; }
-        if (geo_kind == 2) switch (op) {
+        if (op == (new ? 0xe1 : 0xb4)) { half = b; continue; }
+        if (op == (new ? 0xdd : 0xaf)) { program(phys(half)); continue; }
+        if (geo_kind >= 4) {                            // S2DEX: what it has in common with the others goes on below
+            if (op == (new ? 9 : 1) || op == (new ? 10 : 2)) { background(phys(b), op == (new ? 10 : 2)); continue; }
+            if (op == (new ? 11 : 0xb1)) { two.mode = b; continue; }
+            if (new ? op < 0xdb || op == 0xdc : op < 6 || op > 6 && op < 0xb8 || op == 0xbb || op == 0xbd || op >= 0xbe && op < 0xe0) continue;
+        }
+        if (new) switch (op) {
             case 1: { int n = (a >> 12) & 255, e = (a >> 1) & 127; if (e >= n) vertices(phys(b), n, e - n); break; }
             case 5: tri((a >> 17) & 127, (a >> 9) & 127, (a >> 1) & 127); break;
             case 6: case 7: tri((a >> 17) & 127, (a >> 9) & 127, (a >> 1) & 127); tri((b >> 17) & 127, (b >> 9) & 127, (b >> 1) & 127); break;
