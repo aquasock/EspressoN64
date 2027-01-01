@@ -8,6 +8,7 @@ extern int geo_near;                        // what is nearer than the near plan
 extern int geo_byw;                         // Zelda's program: how near something is goes by W
 extern int geo_204;                         // F3DEX2 2.04H: it lays the second kind of reflection on wrongly, and so do we
 extern int geo_early;                       // F3DEX before 1.0: no corners changed and no list left for another by distance, but shapes of four corners
+extern int geo_five;                        // F3D as Wave Race 64 and Shadows of the Empire have it: corners counted in fives, more of them, always shaded from corner to corner, and b1 to b5 other commands
 extern uint32_t geo_missed[8];              // the first commands that were passed over and would show: 1, the program, the command, its index, a byte each
 void geo_skipped(int index);                // a whole list was: ff and this
 extern int (*geo_program)(uint32_t text, uint32_t data);     // which of them is there, when a list goes on with another; less than 0: none that is known

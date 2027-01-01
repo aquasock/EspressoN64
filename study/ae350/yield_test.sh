@@ -8,10 +8,10 @@ here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); d=$root/bu
 one() {     # NAME, the buffer's size
     sed "s/OUT + 0x3800/OUT + $2/" "$root/boot/yield.s" >"$1.s"; grep -q "OUT + $2" "$1.s"
     bash "$root/boot/build.sh" "$d/${1}0.z64" "$d/$1.s"; bash "$here/rsp.sh" "${1}0.z64" "$1.z64" >/dev/null
-    timeout 280 ./sim_iss "$1.z64" --us "${US:-400000}" --until "${3:-$'\n\n\n'}" >"$1.txt" 2>&1 || true
+    timeout 280 ./sim_iss "$1.z64" --us "${US:-600000}" --until "${3:-$'\n\n\n'}" >"$1.txt" 2>&1 || true
 }
 rm -f yield{,_2k,_1k}.{z64,txt}              # nothing of an earlier run is to pass for this one
-one yield 0x3800 "${END:-}" & one yield_2k 0x800 & one yield_1k 0x400 & wait
+one yield 0x3800 "${END:-good}" & one yield_2k 0x800 good & one yield_1k 0x400 & wait
 bad=0
 for t in yield yield_2k; do n=$(grep -ac "^yields" $t.txt || true); if grep -aq good $t.txt && [ "$n" -gt 0 ]; then echo "PASS  $t: the same picture, $n yields"; else echo "FAIL  $t: $n yields"; tail -n 20 $t.txt; bad=1; fi; done
 # the cartridge waits for the RDP after each list: it comes to its end, and finds that nothing was there to yield, only if that is said

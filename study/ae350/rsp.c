@@ -40,6 +40,9 @@ typedef volatile uint32_t v32;
 #ifndef PLANT
 #define PLANT 0                                         // 1: a fault of each kind, to see them counted; with WATCH in a variable, and with 2 in the program
 #endif
+#ifndef STILL
+#define STILL 100                                       // the graphics tasks after which three seconds without a job are a stop: a game may load for longer before. 0: from the beginning, to see why a game does not start
+#endif
 #ifndef TRY
 #define TRY 0                                           // N: the stall's screen after the Nth graphics task, to try it
 #endif
@@ -215,10 +218,10 @@ static uint32_t crc(uint32_t text) {                    // of its first 4 KB, ea
 static int kind_of(uint32_t text, uint32_t data) {
     // those that say RSP SW Version and do not cut at the near plane, which nothing in them tells: GLideN64's list, GBI.cpp; GoldenEye's and Perfect Dark's were tried
     static const uint32_t far[] = { 0x16c3a775, 0x302bca09, 0x54c558ba, 0x77195a68 };      // Aero Fighters, GoldenEye, Pilotwings 64 and Blast Corps, Dark Rift
-    geo_near = 1; geo_byw = geo_early = geo_204 = 0;
+    geo_near = 1; geo_byw = geo_early = geo_204 = geo_five = 0;
     char t[0x800]; for (int i = 0; i < 0x800; i++) t[i] = RAM[(data + i) & 0x7fffff];
     for (int i = 0; i < 0x7c0; i++) {
-        if (!memcmp(t + i, "RSP SW Version", 14)) { uint32_t c = crc(text); for (int k = 0; k < 4; k++) if (c == far[k]) geo_near = 0; return 0; }
+        if (!memcmp(t + i, "RSP SW Version", 14)) { uint32_t c = crc(text); for (int k = 0; k < 4; k++) if (c == far[k]) geo_near = 0; geo_five = c == 0xd17906e2 || c == 0x94c4c833; return 0; }     // Wave Race 64's, Shadows of the Empire's
         if (!memcmp(t + i, "RSP Gfx", 7)) { for (int k = i + 7; k < i + 24; k++) if (!memcmp(t + k, "S2DEX", 5)) { for (; k < i + 60; k++) if (!memcmp(t + k, " 2.", 3)) return 4; return 5; } }    // "RSP Gfx ucode" or "RSP Gfx[Safe]"
         if (!memcmp(t + i, "RSP Gfx ucode ", 14)) { for (int k = i + 14; k < i + 40; k++) if (!memcmp(t + k, "NoN", 3)) geo_near = 0;
             geo_byw = !memcmp(t + i + 14, "F3DZEX", 6);
@@ -235,14 +238,14 @@ static void skipped(uint32_t at, uint32_t end) {
     geo_skipped(1); rdp_reads(); W(0x300c) = 1; lo[0] = THR_WORD(0xe9000000); lo[1] = 0; sent = lo; going = 0; give(lo + 2);
 }
 static void gfx_list(void) {
-    static uint32_t data = 1; static int kind, near, byw, early, v204; uint32_t at = dmem[TASK_OUTPUT_BUFF / 4] & 0x7fffff, end = dmem[TASK_OUTPUT_BUFF_SIZE / 4], d = dmem[TASK_UCODE_DATA / 4] & 0x7fffff, u = dmem[TASK_UCODE / 4] & 0x7fffff;
-    if (d != data) { kind = kind_of(u, d); near = geo_near; byw = geo_byw; early = geo_early; v204 = geo_204; data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
+    static uint32_t data = 1; static int kind, near, byw, early, v204, five; uint32_t at = dmem[TASK_OUTPUT_BUFF / 4] & 0x7fffff, end = dmem[TASK_OUTPUT_BUFF_SIZE / 4], d = dmem[TASK_UCODE_DATA / 4] & 0x7fffff, u = dmem[TASK_UCODE / 4] & 0x7fffff;
+    if (d != data) { kind = kind_of(u, d); near = geo_near; byw = geo_byw; early = geo_early; v204 = geo_204; five = geo_five; data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
     end &= 0xffffff; if (end <= at) end += at;           // where it ends, or how long it is
     lo = (uint32_t*)(RAM + ((at + 31) & ~31u)); hi = (uint32_t*)(RAM + (end & ~31u));
     room = hi - lo < 2 * ROOM ? LITTLE : ROOM;           // Super Smash Bros.' title has 4 KB
     if (kind < 0) stall(12);                            // with its sum, for it would draw nothing at all
     if (!at || end > 0x800000 || hi - lo < LITTLE + 32) { skipped(at, end); return; }
-    geo_kind = kind; geo_near = near; geo_byw = byw; geo_early = early; geo_204 = v204; geo_program = kind_of; rdp_reads(); W(0x300c) = 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send; geo_poll = gfx_poll;
+    geo_kind = kind; geo_near = near; geo_byw = byw; geo_early = early; geo_204 = v204; geo_five = five; geo_program = kind_of; rdp_reads(); W(0x300c) = 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send; geo_poll = gfx_poll;
     uint32_t wraps = seen.wraps, *first = lo, n = 0; give(lo + (n = geo_list(RAM, dmem[TASK_DATA_PTR / 4], lo, 1 << 24)));
     static uint32_t told; while (sim && told < 8 && geo_missed[told]) { say("passed over "); hex(geo_missed[told++]); say("\n"); }
     if (!CHECK) return;
@@ -302,7 +305,7 @@ int rsp(void) {
     for (;;) {
         if (!sim && seen.tasks[1] == 1) since = TIME(0);
         if (!CHECK) {
-            for (uint32_t t0 = CSRR("mcycle"); !(W(0x4000) >> 31); ) if (WATCH && !sim && seen.tasks[1] > 100 && CSRR("mcycle") - t0 > 2250000000u) stall(2);
+            for (uint32_t t0 = CSRR("mcycle"); !(W(0x4000) >> 31); ) if (WATCH && (!STILL || !sim && seen.tasks[1] > STILL) && CSRR("mcycle") - t0 > (sim && turns ? 75000000 : 2250000000u)) stall(2);
             if (WATCH && kept && seen.tasks[1] > 1) unkept();
         }
         if (CHECK && (sim ? seen.tasks[1] == 3 : seen.tasks[1] > 1 && TIME(0) - since > 15u * 68181818)) stall(10);
@@ -323,7 +326,9 @@ int rsp(void) {
         if (!sim) alarm(0);
         if (trapped) { say("trap "); num(trap_why); hex(trap_pc); say("\n"); trapped = 0; seen.trouble++; }
         if (sim) { say(yields ? "yields " : "task "); num(k); num(t / 750); if (k == 1) num(seen.words); say("\n"); }
-        if (status & SP_STATUS_TASKDONE) W(0x2010) = yields ? 0x5000 : 0x4000;
+        // a yield that was asked for while it was no graphics is taken back: it is over. Wave Race 64 asks when its second sound task comes
+        // before the first has ended, and then marks a graphics task as yielded that it has not got yet: a load from address 4
+        if (status & SP_STATUS_TASKDONE) W(0x2010) = yields ? 0x5000 : k == 1 ? 0x4000 : 0x4200;
         if (TRY && k == 1 && seen.tasks[1] == TRY) stall(3);
         W(0x4000) = 1; last_kind = k;
         if (WATCH) { program(turns & 3, 4); watched(); kept = 1; keep(); if (PLANT == 1 && seen.tasks[1] == 2) ((uint8_t*)&sum0)[1] ^= 0x5a; if (PLANT == 2 && seen.tasks[1] == 2) _start[3000] ^= 0x5500; }

@@ -27,6 +27,8 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Super Smash Bros. | the American version, its opening, title and menus, and a match of four played by hand; it froze once in a match of its own demonstration |
 | Banjo-Kazooie | the American version's (Rev 1) opening and its menu; it froze once at the title after buttons were pressed, likely by the fault that is mended in Mario Kart 64, and has not since |
 | Perfect Dark | half of its first mission played by hand |
+| Wave Race 64 | played by hand, and a race by script, with the American version (Rev 1) |
+| Star Wars: Shadows of the Empire | played by hand |
 | Donkey Kong 64 | tried by the user, works well; in its intro Donkey Kong misses a vine, as on MiSTer |
 | Other games | **none has been tried** |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |

@@ -4,7 +4,7 @@
 #include "geo.h"
 #include "s2d.h"
 #include <string.h>
-struct geo_count geo_n; int (*geo_program)(uint32_t text, uint32_t data); int geo_kind, geo_nolight, geo_near = 1, geo_byw, geo_early, geo_204; uint32_t geo_missed[8]; void (*geo_draw)(const float *, const float *, const float *);
+struct geo_count geo_n; int (*geo_program)(uint32_t text, uint32_t data); int geo_kind, geo_nolight, geo_near = 1, geo_byw, geo_early, geo_204, geo_five; uint32_t geo_missed[8]; void (*geo_draw)(const float *, const float *, const float *);
 #ifdef COUNT
 #define N(x) x
 #else
@@ -131,7 +131,8 @@ static void setup(const V *a, const V *b, const V *c) {
     emit(fx(b->sx - ly*0)); emit(fx(el)); emit(fx(a->sx + f*eh)); emit(fx(eh)); emit(fx(a->sx + f*em)); emit(fx(em));
     int32_t v[8], dx[8], de[8], dy[8]; int n = 4;
 #define A(i, va, vb_, vc) { float A0 = va, m = vb_ - A0, h = vc - A0, gx = (h*my - m*hy)*id, gy = (m*hx - h*mx)*id, ge = gy + gx*eh; v[i] = fx(A0 + f*ge); dx[i] = fx(gx); dy[i] = fx(gy); de[i] = fx(ge); }
-    A(0, a->r, b->r, c->r) A(1, a->g, b->g, c->g) A(2, a->b, b->b, c->b) A(3, a->a, b->a, c->a)
+    const V *ca = flat ? flat : a, *cb = flat ? flat : b, *cc = flat ? flat : c;
+    A(0, ca->r, cb->r, cc->r) A(1, ca->g, cb->g, cc->g) A(2, ca->b, cb->b, cc->b) A(3, a->a, b->a, c->a)
     if (texon) { float k = a->iw; if (b->iw > k) k = b->iw; if (c->iw > k) k = c->iw; k = 1.f/k; const float wa = a->iw*k, wb = b->iw*k, wc = c->iw*k;
         A(4, a->s*wa, b->s*wb, c->s*wc) A(5, a->t*wa, b->t*wb, c->t*wc) A(6, wa*32767, wb*32767, wc*32767) v[7] = dx[7] = dy[7] = de[7] = 0; n = 8; }
     for (int i = 0; i < n; i += 4) { uint32_t w[16]; const int32_t *q[4] = { v, dx, de, dy };
@@ -154,7 +155,7 @@ static inline int facing(const V *a, const V *b, const V *c) {
 }
 static void tri(int i, int j, int k) {
     if ((unsigned)i > 79 || (unsigned)j > 79 || (unsigned)k > 79) return;
-    const V *a = vb + i, *b = vb + j, *c = vb + k; N(geo_n.tri++); flat = mode & (geo_kind == 2 ? 0x200000 : 0x200) ? 0 : a;
+    const V *a = vb + i, *b = vb + j, *c = vb + k; N(geo_n.tri++); flat = mode & (geo_kind == 2 ? 0x200000 : 0x200) || geo_five && !geo_kind ? 0 : a;
     if (a->clip & b->clip & c->clip & 0x3f) { N(geo_n.rejected++); return; }
     if (!((a->clip | b->clip | c->clip) & 0x50)) { if (facing(a, b, c)) setup(a, b, c); else N(geo_n.culled++); return; }
     V p[12]; p[0] = *a; p[1] = *b; p[2] = *c; int n = 3; N(geo_n.clipped++);
@@ -193,7 +194,7 @@ static void modify(unsigned i, int what, uint32_t x) {
 // a shape of four corners, cut where its diagonal is the less high one on the screen
 static void four(unsigned i, unsigned j, unsigned k, unsigned l) {
     if (i > 79 || j > 79 || k > 79 || l > 79) return; float p = vb[i].sy - vb[k].sy, q = vb[j].sy - vb[l].sy; if (p < 0) p = -p; if (q < 0) q = -q;
-    if (p > q) { tri(j, k, l); tri(i, j, l); } else { tri(i, j, k); tri(i, k, l); }
+    if (p > q) { tri(j, k, l); tri(i, j, l); } else if (geo_five) { tri(i, k, l); tri(i, j, k); } else { tri(i, j, k); tri(i, k, l); }
 }
 // nearer than this? Then the list goes on elsewhere. Zelda's program looks at W, the others at the screen's depth
 static int nearer(unsigned i, uint32_t x) { return i < 80 && (geo_byw ? (int)vb[i].w < (int32_t)x : (int32_t)(vb[i].sz*2048) < (int32_t)x); }
@@ -258,7 +259,7 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
         }
         if (op == 0xe9 && note) noted();
         if (op >= 0xe6 && op <= 0xe9) { emit(a); emit(b); continue; }
-        if ((geo_kind == 0 || geo_kind == 3 || geo_kind == 1 && geo_early) && op >= 0xb2 && op <= 0xb4) { own_word(b, op == 0xb3); continue; }     // in the later programs b2 and b3 are others
+        if ((geo_kind == 0 || geo_kind == 3 || geo_kind == 1 && geo_early) && op >= 0xb2 && op <= 0xb4) { if (!geo_five) own_word(b, op == 0xb3); else if (op != 0xb4) own_word(b, op == 0xb2); continue; }     // in the later programs b2 and b3 are others
         if (op == (new ? 0xe1 : 0xb4)) { half = b; continue; }
         if (op == (new ? 0xdd : 0xaf)) { program(phys(b), phys(half)); continue; }
         if (geo_kind >= 4) {                            // S2DEX: what it has in common with the others goes on below
@@ -286,12 +287,12 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
         } else switch (op) {
             case 1: { int m = (a >> 16) & 255; matrix(phys(b), m & 1, m & 2, m & 4); break; }
             case 3: { int i = (a >> 16) & 255; if (i == 0x80) viewport(phys(b)); else if (i == 0x82 || i == 0x84) lookat(i == 0x82, phys(b)); else if (i >= 0x86 && i <= 0x94) light((i - 0x86) / 2, phys(b)); else if (i == 0x9e) ready(0, phys(b), 16); else if (i == 0x98 || i == 0x9a || i == 0x9c) ready((i - 0x96) * 8, phys(b), 16); else missed(op, i); break; }
-            case 4: if (geo_kind == 1) vertices(phys(b), (a >> 10) & 63, (a >> 17) & 127); else vertices(phys(b), ((a >> 20) & 15) + 1, (a >> 16) & 15); break;
+            case 4: if (geo_five && !geo_kind) vertices(phys(b), (a >> 9) & 127, (a >> 16 & 255)/5); else if (geo_kind == 1) vertices(phys(b), (a >> 10) & 63, (a >> 17) & 127); else vertices(phys(b), ((a >> 20) & 15) + 1, (a >> 16) & 15); break;
             case 6: if (!((a >> 16) & 1) && d < 32) st[d++] = pc; pc = phys(b); break;
             case 7: colours = phys(b); break;
             case 0xb1: if (geo_kind == 1) { tri((a >> 17) & 127, (a >> 9) & 127, (a >> 1) & 127); tri((b >> 17) & 127, (b >> 9) & 127, (b >> 1) & 127); }
-                else for (int i = 0; i < 4; i++) { int x = b >> i*8 & 15, y = b >> (i*8+4) & 15, z = a >> i*4 & 15; if (x | y | z) tri(x, y, z); } break;
-            case 0xb5: if (geo_kind == 1 && geo_early) four(b >> 25, b >> 17 & 127, b >> 9 & 127, b >> 1 & 127); break;
+                else if (!geo_five || geo_kind) for (int i = 0; i < 4; i++) { int x = b >> i*8 & 15, y = b >> (i*8+4) & 15, z = a >> i*4 & 15; if (x | y | z) tri(x, y, z); } break;
+            case 0xb5: if (geo_five && !geo_kind) four((b >> 24)/5, (b >> 16 & 255)/5, (b >> 8 & 255)/5, (b & 255)/5); else if (geo_kind == 1 && geo_early) four(b >> 25, b >> 17 & 127, b >> 9 & 127, b >> 1 & 127); break;
             case 0xb6: mode &= ~b; texon = mode >> 1 & 1; break;       // here texture is one of the modes: whoever clears them all has none
             case 0xb7: mode |= b; texon = mode >> 1 & 1; break;
             case 0xb8: if (!d) return o - o0; pc = st[--d]; break;
@@ -302,7 +303,7 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
             case 0xb2: if (geo_kind == 1) modify(a >> 1 & 0x7fff, a >> 16 & 255, b); break;
             case 0: case 0xb3: case 0xbe: case 0xc0: break;
             case 0xbd: if (sp) sp--; dirty = 3; break;
-            case 0xbf: { int k = geo_kind == 1 ? 2 : 10; tri((b >> 16 & 255)/k, (b >> 8 & 255)/k, (b & 255)/k); break; }
+            case 0xbf: { int k = geo_kind == 1 ? 2 : geo_five && !geo_kind ? 5 : 10; tri((b >> 16 & 255)/k, (b >> 8 & 255)/k, (b & 255)/k); break; }
             default: missed(op, 0);
         }
     }

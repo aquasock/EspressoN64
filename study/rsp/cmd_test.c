@@ -12,7 +12,7 @@ static void mtx(uint8_t* m, uint32_t a, const float* f) { for (int i = 0; i < 16
 void cmd_list(uint8_t* m, uint32_t at, int kind, int byw) {
     static const float p[16] = { .01f,0,0,0, 0,.01f,0,0, 0,0,.01f,.005f, 0,0,0,1 }, one[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 }, turned[16] = { 0,1,0,0, -.8f,0,.6f,0, .6f,0,.8f,0, 10,0,0,1 },
         ready[16] = { .0071f,.001f,0,0, -.0013f,.0083f,0,0, 0,0,.01f,0, .11f,-.07f,.2f,1.25f }, persp[16] = { .15f,0,0,0, 0,.15f,0,0, 0,0,.01f,.005f, 0,0,0,20 };
-    uint32_t d = at + 0x2000, a = at, sub = at + 0x1000; int neu = kind == 2, old = kind == 0 || kind == 3;
+    uint32_t d = at + 0x2000, a = at, sub = at + 0x1000; int neu = kind == 2, old = kind == 0 || kind == 3, five = geo_five && !kind;
     mtx(m, d, p); mtx(m, d + 64, one); mtx(m, d + 128, turned); mtx(m, d + 0x400, ready); mtx(m, d + 0x440, persp);
     w(m, d+192, 640 << 16 | 480); w(m, d+196, 511 << 16); w(m, d+200, 640 << 16 | 480); w(m, d+204, 511 << 16);
     static const uint32_t li[4][2] = { { 0xc0804000, 0x00007f00 }, { 0x20304000, 0 }, { 0, 0x7f000000 }, { 0x00800000, 0x007f0000 } };
@@ -23,8 +23,8 @@ void cmd_list(uint8_t* m, uint32_t at, int kind, int byw) {
 #define MODEL(x) C(neu ? 0xda380003 : 0x01020040, x)
 #define PROJ(x) C(neu ? 0xda380007 : 0x01030040, x)
 #define MOVE(i, o, v) C(neu ? 0xdb000000 | (i) << 16 | (o) : 0xbc000000 | (o) << 8 | (i), v)
-#define LOAD(k) C(neu ? 0x01004008 : kind == 1 ? 0x0400103f : kind == 3 ? 0x04300030 : 0x04300040, d + 0x200 + (k) * 64)
-#define TRI(i, j, k) C(neu ? 0x05000000 | (i) * 2 << 16 | (j) * 2 << 8 | (k) * 2 : 0xbf000000, neu ? 0 : ((i) << 16 | (j) << 8 | (k)) * (old ? 10 : 2))
+#define LOAD(k) C(neu ? 0x01004008 : kind == 1 ? 0x0400103f : kind == 3 ? 0x04300030 : five ? 0x0400083f : 0x04300040, d + 0x200 + (k) * 64)
+#define TRI(i, j, k) C(neu ? 0x05000000 | (i) * 2 << 16 | (j) * 2 << 8 | (k) * 2 : 0xbf000000, neu ? 0 : ((i) << 16 | (j) << 8 | (k)) * (five ? 5 : old ? 10 : 2))
 #define MODE(x, y) do { if (neu) C(0xd9000000, y); else { C(0xb6000000, 0xffffffff); C(0xb7000000, x); } } while (0)
 #define MODIFY(i, what, v) C(neu ? 0x02000000 | (what) << 16 | (i) * 2 : kind == 1 ? 0xb2000000 | (what) << 16 | (i) * 2 : 0xbc00000c | ((i) * 40 + (what)) << 8, v)
 #define CALL(x) C(neu ? 0xde000000 : 0x06000000, x)
@@ -45,7 +45,8 @@ void cmd_list(uint8_t* m, uint32_t at, int kind, int byw) {
     PROJ(d); MODEL(d + 64);
     if (neu) { C(0xdc38000e, d + 0x400); MOVE(12, 0, 0x10000); } else for (int i = 0; i < 4; i++) C(0x03000010 | (i ? 0x96 + 2 * i : 0x9e) << 16, d + 0x400 + 16 * i);
     LOAD(1); TRI(0, 1, 2); LOAD(2); TRI(0, 1, 3); MODEL(d + 64); LOAD(1); TRI(0, 1, 2);
-    if (old) { C(0xb5000000, 0x000a1e14); C(0xb5000000, 0x0a1e1400); }      // four corners
+    if (five) { C(0xb5000000, 0x00050f0a); C(0xb5000000, 0x050f0a00); C(0xb1000002, 0x00000001); LOAD(0); C(0x0419083f, d + 0x280); MODE(0x5, 0); TRI(0, 1, 7); }      // its four corners; b1, which does nothing; corners loaded behind others, and no colour of one corner for all
+    else if (old) { C(0xb5000000, 0x000a1e14); C(0xb5000000, 0x0a1e1400); }      // four corners
     if (kind == 1) { C(0xb5000000, 0x00020406); C(0xb5000000, 0x02040600); }      // F3DEX 0.95 has it, the later ones not
     C(0xe9000000, 0); END;
 }
@@ -61,7 +62,7 @@ int cmd_read(const uint32_t* c, unsigned n, int got[][9], int most) {
 #ifndef LIST
 #include "cmd_want.h"
 int main(void) { static uint8_t ram[1 << 23]; static uint32_t out[1 << 16]; int bad = 0;
-    for (int p = 0; p < PROGRAMS; p++) { geo_kind = want[p].kind; geo_byw = want[p].byw; geo_early = want[p].early; geo_204 = want[p].old; cmd_list(ram, 0x2000, geo_kind, geo_byw);
+    for (int p = 0; p < PROGRAMS; p++) { geo_kind = want[p].kind; geo_byw = want[p].byw; geo_early = want[p].early; geo_204 = want[p].old; geo_five = want[p].five; cmd_list(ram, 0x2000, geo_kind, geo_byw);
         int got[64][9], n = cmd_read(out, geo_list(ram, 0x2000, out, 1 << 16), got, 64), wrong = n != want[p].n;
         for (int i = 0; i < n && i < want[p].n; i++) for (int j = 0; j < 9; j++) { int e = got[i][j] - want[p].t[i][j];
             int may = j == 8 ? 16 : (j == 3 || j == 4) && i % 10 > 4 && i < 20 ? 70 : j == 4 && i > 23 ? 12 : 3;        // the RSP reckons a turned surface's direction in 8 bits
