@@ -186,9 +186,18 @@ static struct s2d two = { .word = word, .phys = phys, .emit = emit, .rest = rest
 static void background(uint32_t p, int copy) { two.x0 = sc[0]*4; two.y0 = sc[1]*4; two.x1 = sc[2]*4; two.y1 = sc[3]*4; two.old = 1; (copy ? s2d_copy : s2d_1cyc)(&two, p); }
 // another program takes the list over: what it finds where it was are the matrices, the segments, the scissor and the RDP's modes
 static void program(uint32_t data) { int k = geo_program ? geo_program(data) : -1; if (k < 0) return; geo_kind = k; mode = 0; nl = 1; dirty = 3; two.mode = 0; }
+// a triangle that the game has made itself, for the RDP as it is: a word with each RDPHALF_1 and RDPHALF_CONT, the last with
+// RDPHALF_2. GoldenEye draws its skies so. It goes out in one piece, and only if it is whole: the RDP would take what follows for its rest
+static uint32_t own[44]; static int owns;
+static void own_word(uint32_t w, int last) {
+    if (owns < 44) own[owns] = w; owns++; if (!last) return;
+    int t = own[0] >> 24 & 63, n = 8 + (t & 4 ? 16 : 0) + (t & 2 ? 16 : 0) + (t & 1 ? 4 : 0);
+    if (t >= 8 && t < 16 && owns == n) for (int i = 0; i < n; i++) emit(own[i]);
+    owns = 0;
+}
 unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
     uint32_t st[32], half = 0; int d = 0; R = rdram; o = o0 = out; oe = out + words; sp = 0; memset(seg, 0, sizeof seg); mode = 0; nl = 1; texon = 1; tile = 0; fm = fo = 0; ts = tt = 1.f/64; dirty = 3; sc[0] = sc[1] = 0; sc[2] = 320; sc[3] = 240; omh = oml = 0;
-    memset(vb, 0, sizeof vb); memset(look, 0, sizeof look); two.mode = 0; if (geo_kind != 2) look[0][1] = look[1][0] = 127;     // what the programs start with: the older ones have S go up and T sideways
+    memset(vb, 0, sizeof vb); memset(look, 0, sizeof look); two.mode = 0; owns = 0; if (geo_kind != 2) look[0][1] = look[1][0] = 127;     // what the programs start with: the older ones have S go up and T sideways
     unsigned left = 400000; pc &= 0x7fffff;
     while (left--) {
         if (o >= geo_mark) o = geo_send(o);
@@ -213,6 +222,7 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
             emit(a); emit(op >= 0xfd ? phys(b) : b); continue;
         }
         if (op >= 0xe6 && op <= 0xe9) { emit(a); emit(b); continue; }
+        if ((geo_kind == 0 || geo_kind == 3) && op >= 0xb2 && op <= 0xb4) { own_word(b, op == 0xb3); continue; }     // in the later programs b2 and b3 are others
         if (op == (new ? 0xe1 : 0xb4)) { half = b; continue; }
         if (op == (new ? 0xdd : 0xaf)) { program(phys(half)); continue; }
         if (geo_kind >= 4) {                            // S2DEX: what it has in common with the others goes on below

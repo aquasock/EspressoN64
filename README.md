@@ -20,12 +20,12 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Picture | 640x480 over HDMI, with dithering and interlaced modes |
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
-| GoldenEye 007 | the American version boots and plays its intro with picture and sound; it stops when a file is chosen in its menu, so it cannot be played yet |
+| GoldenEye 007 | the American version's first mission, the Dam, played to its end |
 | Zelda: Ocarina of Time | the American version (Rev 2): its opening, Link's house and Kokiri Forest, played, with a file made, saved and loaded again |
 | Star Fox 64 | the American version (Rev 1), its first mission played by hand for ten minutes, at full speed with picture and sound |
 | Mario Kart 64 | the American version, played by hand for nine minutes, until it froze in the fourth race |
 | Super Smash Bros. | the American version, its opening, title and menus, and a match of four played by hand; it froze once in a match of its own demonstration |
-| Banjo-Kazooie | the American version's (Rev 1) opening and its menu; it froze once at the title after buttons were pressed, perhaps by the same fault as GoldenEye and Mario Kart 64 |
+| Banjo-Kazooie | the American version's (Rev 1) opening and its menu; it froze once at the title after buttons were pressed, perhaps by the same fault as Mario Kart 64 |
 | Other games | **none has been tried** |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |
 | Menu, loading without a PC | by [EspressoTang](https://github.com/aquasock/EspressoTang)'s launcher, from its SD card |
@@ -123,7 +123,7 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
   for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
 - `study/ae350/sim.sh` simulates the whole console, and `study/ae350/vi_test.sh` after it checks every pixel
   of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same;
-  `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera, `near_test.sh` there what is too near to it, `light_test.sh` lights, reflections and matrices written over, `s2d_test.sh` the 2D program's backgrounds, against what the games' own programs make of them; `study/cpu/check.sh` checks the CPU against an interpreter with
+  `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera, `near_test.sh` there what is too near to it, `light_test.sh` lights, reflections and matrices written over, `s2d_test.sh` the 2D program's backgrounds, against what the games' own programs make of them, and `own_test.sh` that triangles made by a game itself come through whole; `study/cpu/check.sh` checks the CPU against an interpreter with
   random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound.
   `study/rdp/wii_test.sh` checks the controller's reader against a simulated controller and finds four wrong readers;
   `study/ae350/pad_test.sh`, after `sim.sh`, has a cartridge ask the simulated console for it, and `save_test.sh` there has one
