@@ -8,6 +8,7 @@
         .equ OUT, 0x130000              # the RDP's list: short, so that it is used more than once
         .equ KEEP, 0                    # where a program keeps what it needs to go on after it yielded, and how large that is
         .equ KEEP_SIZE, 0
+        .equ ORDER, 0                   # 1: the RDP may say that the picture is done only after the RSP is over, as for a task without a buffer
         .equ PICS, 0x200000             # two pictures, 0x40000 apart
         .text
         .word 0x80371240, 0xf, 0x80000400, 0, 0, 0, 0, 0
@@ -94,6 +95,14 @@ main:   lui   $20, 0xb3ff               # from here on only bal: jal would go in
         lui   $12, 0xe900               # the RDP's end, the list's end
         sw    $12, 0($10)
         sw    $0, 4($10)
+        .if ORDER                       # commands that do nothing, for long enough that the RDP gets to its end before them
+        li    $11, 6000
+1:      sw    $0, 8($10)
+        sw    $0, 12($10)
+        addiu $11, $11, -1
+        bnez  $11, 1b
+        addiu $10, $10, 8
+        .endif
         lui   $12, 0xb800
         sw    $12, 8($10)
         sw    $0, 12($10)
@@ -170,6 +179,8 @@ over:   lui   $9, 0xa430                # the RDP too
         li    $10, 0x676f6f64           # "good"
         b     put
         nop
+early:  b     put
+        li    $10, 0x73796e63           # "sync"
 bad:    li    $10, 0x62616420           # "bad "
 put:    lw    $9, 0x10($21)
         andi  $9, $9, 3
@@ -228,11 +239,18 @@ go:     lui   $9, 0xa400                # task $4 with flags $17
         li    $10, 0x2b05               # not halted, not broken, an interrupt on BREAK; signals 0 to 2 off
         jr    $31
         sw    $10, 0x10($22)
-broken: lw    $9, 0x10($22)
+broken: lui   $12, 0xa430               # the RDP's interrupt, looked at first
+        lw    $12, 8($12)
+        lw    $9, 0x10($22)
         andi  $10, $9, 2
         beqz  $10, broken
+        andi  $12, $12, 0x20
+        li    $10, ORDER
+        beqz  $10, 1f
         nop
-        jr    $31
+        bnez  $12, early
+        nop
+1:        jr    $31
         nop
         .balign 8
 table:  .word 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000001   # 1/128 and w = 1

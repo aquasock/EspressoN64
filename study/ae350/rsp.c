@@ -57,6 +57,9 @@ static void say(const char* s) { while (*s) put(*s++); }
 static void num(uint32_t v) { char b[10]; int n = 0; do b[n++] = '0' + v % 10; while (v /= 10); while (n) put(b[--n]); put(' '); }
 static void hex(uint32_t v) { for (int i = 28; i >= 0; i -= 4) put("0123456789abcdef"[v >> i & 15]); put(' '); }
 
+#ifndef QUIET
+#define QUIET 0
+#endif
 static inline void cctl(const void* a, int what) { __asm__ volatile("csrw 0x7cb, %0\n csrw 0x7cc, %1" :: "r"(a), "r"(what) : "memory"); }
 static void flush(void) { FENCE; __asm__ volatile("csrw 0x7cc, %0" :: "r"(6) : "memory"); FENCE; }
 static inline void one(const void* a, int what) { if (by_line) cctl(a, what); else flush(); }
@@ -107,13 +110,14 @@ static uint32_t *lo, *hi, *sent; static int going;
 #define MINE ((uint32_t*)0x5c300000)
 #define MINE_WORDS 0x4000
 #define HALF 0x7c0u
-static int xbus;
+static int xbus, after;                                 // after: the task has no buffer, see give()
 // The program watches itself. At the first fault it stops for good, with all there is to know in hexadecimal on the game's own
 // pictures. why: 1 the RDP does not read on, 2 the game starts nothing, 3 TRY, 4 a task takes too long (trap_pc: where it was),
 // 5 a trap, 6 the RDP is not where the list ends, 7 DMEM read twice differs, 8 a list is not the same made twice, 9 the program changed
 // 10 the time for counting is over, 11 the program or its variables are not what they were (WATCH), 12 a graphics program that is not known,
 // 13 a graphics task with no room for the RDP's list (st 33 and 34: its end and start). 2 with WATCH: three seconds without a job after 100 pictures,
 // in a game that gives the RSP its sound: StarCraft 64 does not, and has nothing for it to do while its picture stands still.
+// 14 with QUIET: that many seconds with sound but without graphics, after 100 pictures: the game waits for something.
 // With CHECK, what idle() and the lists made twice have counted, in st:
 //  0 MB read from the DDR3, 1 words wrong, of these 2 right when read again from the cache, 3 right when fetched again, 4 wrong still
 //  5 thousands of rounds of a sum in registers, 6 wrong; 7 thousands of loads from the first cache, 8 wrong; 9 lists wrong
@@ -202,31 +206,45 @@ void HleProcessDlistList(void* u) {
 }
 static void rdp_reads(void) {                           // until it has read all it was given
     uint32_t t = CSRR("mcycle"); while (W(0x300c) & 0x700) { if (CSRR("mcycle") - t > 375000000) stall(1); if (W(0x2010) & YIELD) { gfx_yield(); t = CSRR("mcycle"); } }
-    if (CHECK && !xbus && going && (W(0x3008) != W(0x3004) || W(0x3004) != ((uint32_t)sent & 0xffffff))) stall(6);
+    if (CHECK && !after && going && (W(0x3008) != W(0x3004) || W(0x3004) != ((uint32_t)sent & 0xffffff))) stall(6);
 }
+static uint32_t half;
+static void half_free(void) { uint32_t t = CSRR("mcycle"); while (W(0x300c) & 0x600) { if (CSRR("mcycle") - t > 375000000) stall(1); if (W(0x2010) & YIELD) { gfx_yield(); t = CSRR("mcycle"); } } }
 static void give_xbus(uint32_t* o) {
-    static uint32_t half;
     while (sent != o) {
         // one piece may wait behind the one that is read: when none waits, the half that is not read is free
-        uint32_t t = CSRR("mcycle"); while (W(0x300c) & 0x600) { if (CSRR("mcycle") - t > 375000000) stall(1); if (W(0x2010) & YIELD) { gfx_yield(); t = CSRR("mcycle"); } }
-        uint32_t n = o - sent; if (n > HALF / 4) n = HALF / 4;
+        half_free(); uint32_t n = o - sent; if (n > HALF / 4) n = HALF / 4;
         half ^= HALF; for (uint32_t i = 0; i < n; i++) W(half + 4 * i) = THR_WORD(sent[i]);
         W(0x3000) = half; W(0x3004) = half + 4 * n; going = 1; seen.words += n; sent += n;
     }
 }
+static void written(uint32_t* o) { if (by_line) for (uint8_t* p = (uint8_t*)((uintptr_t)sent & ~31u); p < (uint8_t*)o; p += 32) cctl(p, WB); else flush(); settle(); }
+// With a task that has no buffer the RDP's report that the picture is done must come after this program's own. On an N64 it does, and the
+// scheduler that games have from Nintendo ends such a task only when the RDP reports: if the RSP is not over by then, or has only
+// yielded, nobody ends it, and the game waits for good while its sound goes on (Jet Force Gemini, after some 8,000 pictures). So the
+// full sync at the end of a list is kept back, made ready, and the RDP is told of it only after BREAK.
+static uint32_t late[2];                                // where it is; the second is 0: there is none
 static void give(uint32_t* o) {
+    if (after && o - sent >= 2 && THR_WORD(o[-2]) >> 24 == 0xe9) o -= 2;
     if (o == sent) return;
     if (xbus) { give_xbus(o); return; }
-    if (by_line) for (uint8_t* p = (uint8_t*)((uintptr_t)sent & ~31u); p < (uint8_t*)o; p += 32) cctl(p, WB); else flush();
-    settle();
+    written(o);
     if (!going) W(0x3000) = (uint32_t)((uint8_t*)sent - RAM);
     W(0x3004) = (uint32_t)((uint8_t*)o - RAM); going = 1; seen.words += o - sent; sent = o;
 }
+static void keep_late(uint32_t* o) {
+    if (o == sent) return;
+    if (xbus) { half_free(); half ^= HALF; for (int i = 0; i < o - sent; i++) W(half + 4 * i) = THR_WORD(sent[i]); late[0] = half; } else { written(o); late[0] = (uint32_t)((uint8_t*)sent - RAM); }
+    late[1] = late[0] + 4 * (o - sent); seen.words += o - sent; sent = o;
+}
+static void give_late(void) { if (!late[1]) return; if (xbus || !going) W(0x3000) = late[0]; W(0x3004) = late[1]; going = 1; late[1] = 0; }
+// back to the front, with what was kept back
+static uint32_t* front(uint32_t* o) { uint32_t n = o - sent; for (uint32_t i = 0; i < n; i++) lo[i] = sent[i]; sent = lo; seen.wraps++; return lo + n; }
 // where the next piece ends: never where a command could reach past the game's buffer
 static uint32_t* mark(uint32_t* o) { return hi - o > PIECE + room ? o + PIECE : hi - room; }
 static uint32_t* send(uint32_t* o) {
     give(o);
-    if (xbus) { o = sent = lo; seen.wraps++; } else if (hi - o <= room) { rdp_reads(); o = sent = lo; going = 0; seen.wraps++; }
+    if (xbus) o = front(o); else if (hi - o <= room) { rdp_reads(); o = front(o); going = 0; }
     geo_mark = mark(o); return o;
 }
 // which of the graphics programs: its data has its name in it, and NoN there if it draws what is nearer than the near plane
@@ -237,7 +255,7 @@ static uint32_t word(uint32_t a) { uint32_t v = 0; for (int i = 0; i < 4; i++) v
 static int kind_of(uint32_t text, uint32_t data) {
     // those that say RSP SW Version and do not cut at the near plane, which nothing in them tells: GLideN64's list, GBI.cpp; GoldenEye's and Perfect Dark's were tried
     static const uint32_t far[] = { 0x16c3a775, 0x302bca09, 0x54c558ba, 0x77195a68 };      // Aero Fighters, GoldenEye, Pilotwings 64 and Blast Corps, Dark Rift
-    geo_near = 1; geo_byw = geo_early = geo_204 = geo_106 = geo_five = geo_points = 0;
+    geo_near = 1; geo_byw = geo_early = geo_204 = geo_106 = geo_five = geo_points = geo_rare = 0;
     char t[0x800]; for (int i = 0; i < 0x800; i++) t[i] = RAM[(data + i) & 0x7fffff];
     for (int i = 0; i < 0x7c0; i++) {
         if (!memcmp(t + i, "RSP SW Version", 14)) { uint32_t c = crc(text); for (int k = 0; k < 4; k++) if (c == far[k]) geo_near = 0; geo_five = c == 0xd17906e2 || c == 0x94c4c833; return 0; }     // Wave Race 64's, Shadows of the Empire's
@@ -249,6 +267,7 @@ static int kind_of(uint32_t text, uint32_t data) {
             for (int k = i + 14; k < i + 60; k++) { if (!memcmp(t + k, " 2.", 3)) { geo_204 = t[k + 3] == '0' && t[k + 4] <= '4'; return 2; } if (!memcmp(t + k, " 0.9", 4)) geo_early = 1; } return 1; }
     }
     uint32_t c = crc(text); if (c == 0x1c4f7869) { geo_near = 0; return 3; }        // Perfect Dark's, which has no name
+    geo_rare = c == 0x6e6fc893 || c == 0x8d91244f ? 1 : c == 0xbde9d1fb ? 2 : 0; if (geo_rare) return 0;      // nor have Rare's: Diddy Kong Racing's two, Jet Force Gemini's and Mickey's Speedway USA's
     st[34] = c; return -1;
 }
 // a task whose buffer is too small for what geo.c may put there is not drawn. The RDP's interrupt is made all the same, for without it
@@ -256,20 +275,20 @@ static int kind_of(uint32_t text, uint32_t data) {
 static void skipped(uint32_t at, uint32_t end) {
     seen.unknown++; say("no graphics for this\n"); st[34] = at; st[33] = end;
     if (!at || end > 0x800000 || hi - lo < 8) stall(13);
-    geo_skipped(1); rdp_reads(); xbus = 0; W(0x300c) = 1; lo[0] = THR_WORD(0xe9000000); lo[1] = 0; sent = lo; going = 0; give(lo + 2);
+    geo_skipped(1); rdp_reads(); xbus = 0; W(0x300c) = 1; lo[0] = THR_WORD(0xe9000000); lo[1] = 0; sent = lo; going = after = 0; give(lo + 2);
 }
 static void gfx_list(void) {
-    static uint32_t data = 1; static int kind, near, byw, early, v204, v106, five, points; uint32_t at = dmem[TASK_OUTPUT_BUFF / 4] & 0x7fffff, end = dmem[TASK_OUTPUT_BUFF_SIZE / 4], d = dmem[TASK_UCODE_DATA / 4] & 0x7fffff, u = dmem[TASK_UCODE / 4] & 0x7fffff;
-    if (d != data) { kind = kind_of(u, d); near = geo_near; byw = geo_byw; early = geo_early; v204 = geo_204; v106 = geo_106; five = geo_five; points = geo_points; data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
+    static uint32_t data = 1; static int kind, near, byw, early, v204, v106, five, points, rare; uint32_t at = dmem[TASK_OUTPUT_BUFF / 4] & 0x7fffff, end = dmem[TASK_OUTPUT_BUFF_SIZE / 4], d = dmem[TASK_UCODE_DATA / 4] & 0x7fffff, u = dmem[TASK_UCODE / 4] & 0x7fffff;
+    if (d != data) { kind = kind_of(u, d); near = geo_near; byw = geo_byw; early = geo_early; v204 = geo_204; v106 = geo_106; five = geo_five; points = geo_points; rare = geo_rare; data = d; say("graphics "); num(kind); hex(at); hex(end); say("\n"); }
     end &= 0xffffff; if (end <= at) end += at;           // where it ends, or how long it is
     // without a buffer: the one for what a program keeps when it yields, which nothing here needs, or else through DMEM
-    int none = !at; if (none && dmem[TASK_YIELD_DATA_SIZE / 4] >= 0xc00) { at = dmem[TASK_YIELD_DATA_PTR / 4] & 0x7fffff; end = at + 0xc00; }
+    int none = !at; after = none; if (none && dmem[TASK_YIELD_DATA_SIZE / 4] >= 0xc00) { at = dmem[TASK_YIELD_DATA_PTR / 4] & 0x7fffff; end = at + 0xc00; }
     lo = (uint32_t*)(RAM + ((at + 31) & ~31u)); hi = (uint32_t*)(RAM + (end & ~31u)); none &= !at; if (none) { lo = MINE; hi = lo + MINE_WORDS; }
     room = hi - lo < 2 * ROOM ? LITTLE : ROOM;           // Super Smash Bros.' title has 4 KB
     if (kind < 0) stall(12);                            // with its sum, for it would draw nothing at all
     if (!none && (end > 0x800000 || hi - lo < LITTLE + 32)) { skipped(at, end); return; }
-    geo_kind = kind; geo_near = near; geo_byw = byw; geo_early = early; geo_204 = v204; geo_106 = v106; geo_five = five; geo_points = points; geo_program = kind_of; rdp_reads(); xbus = none; W(0x300c) = xbus ? 2 : 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send; geo_poll = gfx_poll;
-    uint32_t wraps = seen.wraps, *first = lo, n = 0; give(lo + (n = geo_list(RAM, dmem[TASK_DATA_PTR / 4], lo, 1 << 24)));
+    geo_kind = kind; geo_near = near; geo_byw = byw; geo_early = early; geo_204 = v204; geo_106 = v106; geo_five = five; geo_points = points; geo_rare = rare; geo_program = kind_of; rdp_reads(); xbus = none; W(0x300c) = xbus ? 2 : 1; sent = lo; going = 0; geo_mark = mark(lo); geo_send = send; geo_poll = gfx_poll;
+    uint32_t wraps = seen.wraps, *first = lo, n = 0; give(lo + (n = geo_list(RAM, dmem[TASK_DATA_PTR / 4], lo, 1 << 24))); if (after) keep_late(lo + n);
     static uint32_t told; while (sim && told < 8 && geo_missed[told]) { say("passed over "); hex(geo_missed[told++]); say("\n"); }
     if (!CHECK) return;
     n = sent - lo; rdp_reads(); if (seen.wraps != wraps) return;       // what it began with is written over
@@ -353,7 +372,8 @@ int rsp(void) {
         // before the first has ended, and then marks a graphics task as yielded that it has not got yet: a load from address 4
         if (status & SP_STATUS_TASKDONE) W(0x2010) = yields ? 0x5000 : k == 1 ? 0x4000 : 0x4200;
         if (TRY && k == 1 && seen.tasks[1] == TRY) stall(3);
-        W(0x4000) = 1; last_kind = k;
+        W(0x4000) = 1; last_kind = k; if (!yields && k == 1) give_late();
+        if (QUIET && !sim) { static uint32_t last; if (k == 1) last = TIME(0); else if (seen.tasks[1] > 100 && TIME(0) - last > QUIET * 68181818u) stall(14); }
         if (WATCH) { program(turns & 3, 4); watched(); kept = 1; keep(); if (PLANT == 1 && seen.tasks[1] == 2) ((uint8_t*)&sum0)[1] ^= 0x5a; if (PLANT == 2 && seen.tasks[1] == 2) _start[3000] ^= 0x5500; }
     }
 }

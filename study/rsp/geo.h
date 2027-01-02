@@ -8,6 +8,7 @@ extern int geo_near;                        // what is nearer than the near plan
 extern int geo_byw;                         // Zelda's program: how near something is goes by W
 extern int geo_204;                         // F3DEX2 2.04H: it lays the second kind of reflection on wrongly, and so do we
 extern int geo_points;                      // lights that stand somewhere: 1 Acclaim's, 2 Conker's, 3 Conker's with normals
+extern int geo_rare;                        // F3D as Rare changed it: 1 Diddy Kong Racing's, 2 Jet Force Gemini's and Mickey's Speedway USA's
 extern int geo_106;                         // S2DEX before 1.07
 extern int geo_early;                       // F3DEX before 1.0: no corners changed and no list left for another by distance, but shapes of four corners
 extern int geo_five;                        // F3D as Wave Race 64 and Shadows of the Empire have it: corners counted in fives, more of them, always shaded from corner to corner, and b1 to b5 other commands

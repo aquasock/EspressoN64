@@ -4,7 +4,7 @@
 #include "geo.h"
 #include "s2d.h"
 #include <string.h>
-struct geo_count geo_n; int (*geo_program)(uint32_t text, uint32_t data); int geo_kind, geo_nolight, geo_near = 1, geo_byw, geo_early, geo_204, geo_106, geo_five, geo_points; uint32_t geo_missed[8]; void (*geo_draw)(const float *, const float *, const float *);
+struct geo_count geo_n; int (*geo_program)(uint32_t text, uint32_t data); int geo_kind, geo_nolight, geo_near = 1, geo_byw, geo_early, geo_204, geo_106, geo_five, geo_points, geo_rare; uint32_t geo_missed[8]; void (*geo_draw)(const float *, const float *, const float *);
 #ifdef COUNT
 #define N(x) x
 #else
@@ -15,6 +15,7 @@ static V vb[80];
 static float P[4][4], M[16][4][4], C[4][4], vs[3], vt[3], ld[16][3], lc[16][3], ln[16][3], ts, tt, fm, fo;     // fm, fo: how fog goes with depth
 static float look[2][3], ll[2][3];      // which ways a reflection's texture goes, S and T, and both in the model's space
 static int sp, dirty /* 1: C, 2: ln and ll */, nl, texon, tile; static const V *flat;      /* the header's level and tile; whose colour all of a triangle has */ static uint32_t seg[16], mode, omh, oml, colours; static float sc[4];
+static uint32_t rare_m, rare_v, rare_t, half2; static int rare_n, rare_k; static uint16_t rare_s[40];       // Rare's own program, see there
 static uint8_t *R; static uint32_t *o, *oe, *o0; uint32_t geo_image[4], *geo_mark = (uint32_t *)~(uintptr_t)3, *(*geo_send)(uint32_t *); void (*geo_poll)(uint32_t *);
 // BIG: the memory as the console has it, a word's high byte first. 2: with the A25's DSP instructions, SWAP8 and SWAP16
 #if BIG == 2
@@ -56,6 +57,7 @@ static void inward(float d[3], const float *w) {        // a direction into the 
     float q = v[0]*v[0] + v[1]*v[1] + v[2]*v[2]; q = q > 0 ? rsqrt(q) * (1.f/128) : 0; for (int k = 0; k < 3; k++) d[k] = v[k]*q;
 }
 static void update(void) {
+    if (geo_rare) { memcpy(C, M[sp], 64); dirty = 0; return; }
     if (dirty & 1) mul(C, M[sp], P);
     for (int i = 0; i < nl; i++) inward(ln[i], ld[i]);
     inward(ll[0], look[0]); inward(ll[1], look[1]); dirty = 0;
@@ -100,6 +102,14 @@ static void spot_light(V *v, const float *n, float out[3]) {
     }
     out[0] = r > 255.99f ? 255.99f : r; out[1] = g > 255.99f ? 255.99f : g; out[2] = b > 255.99f ? 255.99f : b;
 }
+// a corner that has its place before the camera: what it is outside of, where it is on the screen, and the fog
+static inline void placed(V *v, int fog) {
+    float w = v->w; v->clip = (v->x < -w) | (v->x > w) << 1 | (v->y < -w) << 2 | (v->y > w) << 3 | (w < .01f || geo_near && v->z < -w) << 4 | (v->z > w) << 5
+        | (v->x < -2*w || v->x > 2*w || v->y < -2*w || v->y > 2*w) << 6;
+    if (w >= .01f) project(v);
+    // behind the camera too, where the N64's program takes 1/w for very large: the clipping goes on from this corner's fog
+    if (fog) { float f = v->z*(w >= .01f ? v->iw : 32768.f)*fm + fo; v->a = f < 0 ? 0 : f > 255 ? 255 : f; }
+}
 static void vertices(uint32_t p, int n, int at) {
     if (dirty) update();
     const int light = geo_kind == 2 ? mode & 0x20000 : mode & 0x20000, gen = mode & 0x40000, fog = mode & 0x10000;
@@ -126,11 +136,7 @@ static void vertices(uint32_t p, int n, int at) {
             }
         } else { v->r = c >> 24; v->g = (c >> 16) & 255; v->b = (c >> 8) & 255; }
         if (lamps && mode & 0x80) lamp_light(v);
-        float w = v->w; v->clip = (v->x < -w) | (v->x > w) << 1 | (v->y < -w) << 2 | (v->y > w) << 3 | (w < .01f || geo_near && v->z < -w) << 4 | (v->z > w) << 5
-            | (v->x < -2*w || v->x > 2*w || v->y < -2*w || v->y > 2*w) << 6;
-        if (w >= .01f) project(v);
-        // behind the camera too, where the N64's program takes 1/w for very large: the clipping goes on from this corner's fog
-        if (fog) { float f = v->z*(w >= .01f ? v->iw : 32768.f)*fm + fo; v->a = f < 0 ? 0 : f > 255 ? 255 : f; }
+        placed(v, fog);
     }
 }
 static inline int32_t fx(float v) { v *= 65536.f; return v > 2.147e9f ? 0x7fffffff : v < -2.147e9f ? (int32_t)0x80000000 : (int32_t)v; }
@@ -194,6 +200,7 @@ static int clipto(V *p, int n, int plane) {
 }
 static inline int facing(const V *a, const V *b, const V *c) {
     float s = (b->sx - a->sx)*(c->sy - a->sy) - (c->sx - a->sx)*(b->sy - a->sy);
+    if (geo_rare) return !(mode & 0x2000 && (mode & 0x1000 ? s <= 0 : s >= 0));        // 1000 alone hides nothing: it says that the picture is mirrored
     const int back = geo_kind == 2 ? 0x400 : 0x2000, front = geo_kind == 2 ? 0x200 : 0x1000;
     return !((mode & back && s >= 0) || (mode & front && s <= 0));
 }
@@ -264,6 +271,62 @@ static void noted(void) {
     for (int d = 0; d < 5; d++) for (int i = 0; i < 15; i++) if (font[x >> (16 - 4*d) & 15] >> (14 - i) & 1) box(18 + d*8 + i%3*2, 18 + i/3*2, 2, 2);
     emit(0xe7000000); emit(0); emit(0xf7000000); emit(fill); emit(0xef000000 | (omh & 0xffffff)); emit(oml);
 }
+// Rare's own program, F3D without lights: geo_rare 1 Diddy Kong Racing's, 2 Jet Force Gemini's and Mickey's Speedway USA's. A corner has 10 bytes,
+// three places and its colour. A matrix is already the product, and there are some side by side of which one is chosen. All as their code has it
+static inline uint32_t halves(uint32_t p) { return p & 2 ? W(p) << 16 | W(p + 2) >> 16 : W(p); }
+static void rare_vertices(uint32_t a, uint32_t b) {
+    // behind those of the last load that was none of that kind, however many such there were since; the other game names the first corner itself
+    int n = (a >> 19 & 31) + (geo_rare == 1), at = geo_rare == 2 ? a >> 9 & 127 : a >> 16 & 1 ? rare_n : 0; uint32_t p = (phys(b + rare_v) & ~7) + (a >> 16 & 6); if (geo_rare == 1 && !(a >> 16 & 1)) rare_n = n;
+    if (dirty) update(); const int fog = mode & 0x10000; const V by = vb[0]; N(geo_n.vtx += n);        // what faces the camera stands around corner 0
+    for (V *v = vb + at; n > 0 && v < vb + 80; n--, v++, p += 10) {
+        const uint32_t q = halves(p), e = halves(p+4), c = e << 16 | halves(p+8) >> 16; const float x = (int16_t)(q >> 16), y = (int16_t)q, z = (int16_t)(e >> 16);
+        v->x = x*C[0][0] + y*C[1][0] + z*C[2][0] + C[3][0]; v->y = x*C[0][1] + y*C[1][1] + z*C[2][1] + C[3][1];
+        v->z = x*C[0][2] + y*C[1][2] + z*C[2][2] + C[3][2]; v->w = x*C[0][3] + y*C[1][3] + z*C[2][3] + C[3][3];
+        if (rare_k) { v->x += by.x; v->y += by.y; v->z += by.z; v->w += by.w; }
+        v->r = c >> 24; v->g = c >> 16 & 255; v->b = c >> 8 & 255; v->a = c & 255; placed(v, fog);
+    }
+}
+// 16 bytes each: whether its back is hidden, the corners, and their places in the texture
+static void rare_triangles(uint32_t a, uint32_t b) {
+    texon = a >> 16 & 1; mode = (mode & ~2) | texon << 1; uint32_t p = phys(b) & ~7;
+    for (int n = (a >> 20 & 15) + 1; n--; p += 16) {
+        const uint32_t w = W(p); if (o >= geo_mark) o = geo_send(o); mode = (mode & ~0x2000) | (w >> 30 & 1 ? 0 : 0x2000);
+        for (int i = 0; i < 3; i++) { const int k = w >> (16 - 8*i) & 255; const uint32_t st = W(p + 4 + 4*i); if (k < 80) { vb[k].s = (int16_t)(st >> 16); vb[k].t = (int16_t)st; } }
+        tri(w >> 16 & 255, w >> 8 & 255, w & 255);
+    }
+}
+// words for the RDP as they are: the program does not look at them, so its own modes stay what they were
+static void rare_words(uint32_t a, uint32_t b) {
+    uint32_t p = phys(b) & ~7;
+    for (int n = a >> 16 & 255; n > 0; n--, p += 8) {
+        const uint32_t x = W(p), y = W(p+4), op = x >> 24 & 63; if (o >= geo_mark) o = geo_send(o); emit(x); emit(op >= 0x3d ? y & 0xffffff : y);
+        if (op == 0x2d) { sc[0] = (x >> 12 & 0xfff)*.25f; sc[1] = (x & 0xfff)*.25f; sc[2] = (y >> 12 & 0xfff)*.25f; sc[3] = (y & 0xfff)*.25f; }
+        if (op == 0x37) fill = y;
+        if (op == 0x24 || op == 0x25) { if (!--n) return; p += 8; emit(W(p)); emit(W(p+4)); }
+    }
+}
+static void rare_matrix(uint32_t a, uint32_t b) {
+    float m[4][4]; loadm(m, phys(b + rare_m) & ~7); const int i = a >> 16 & 255; dirty = 1;
+    if (geo_rare == 1) memcpy(M[sp = i >> 6 & 3], m, 64); else { sp = i & 7; if (i & 0x80) mul(M[sp], m, M[i >> 3 & 7]); else memcpy(M[sp], m, 64); }
+}
+static void rare_start(void) { rare_m = rare_v = rare_t = 0; rare_n = rare_k = 0; if (geo_rare) sp = 0; }
+// whether it was one of its own
+static int rare(int op, uint32_t a, uint32_t b) {
+    switch (op) {
+        case 1: rare_matrix(a, b); break;
+        case 2: if (geo_rare == 2) { const uint32_t p = phys(b) & ~7; for (int i = 0; i < 40; i++) rare_s[i] = W(p + i*2) >> (i & 1 ? 0 : 16); rare_t = 1; } break;       // how much further on each of the next pictures is
+        case 4: rare_vertices(a, b); break;
+        case 5: rare_triangles(a, b); break;
+        case 7: rare_words(a, b); break;
+        case 0xb1: case 0xb2: emit(half2); emit(b); break;
+        case 0xb3: half2 = b; break;
+        case 0xbc: if ((a & 255) == 2) rare_k = b != 0; else if ((a & 255) == 10) { sp = b >> 6 & 7; dirty = 1; } else if (!(a & 255)) missed(op, 0); else return 0; break;
+        case 0xb4: case 0xb5: case 0xbd: break;
+        case 0xbf: if (geo_rare == 2) { rare_m = a & 0xffffff; rare_v = b; rare_t = 0; } break;
+        default: return 0;
+    }
+    return 1;
+}
 // the 2D program: backgrounds and sprites
 static uint32_t word(uint32_t a) { return W(a); }
 static void rest(void) { if (o >= geo_mark) o = geo_send(o); }
@@ -285,7 +348,7 @@ static void sprite(uint32_t p) {
     int a = (two.m[2] ^ two.m[3]) < 0; if (two.m[3] < 0) a = 3 - a; if (q[a].sy >= q[3-a].sy) a = 3 - a; const int b = a == 0 || a == 3, d = 3 - b;
     setup(q+a, q+b, q+d); setup(q+3-a, q+b, q+d); mode = m; texon = x; tile = t;
 }
-static void program(uint32_t text, uint32_t data) { int k = geo_program ? geo_program(text, data) : -1; if (k < 0) { missed(0xff, 0); return; } geo_kind = k; mode = 0; nl = 1; dirty = 3; omh = 0x080cff; oml = 0; s2d_reset(&two); dark(); }      // what every program starts with
+static void program(uint32_t text, uint32_t data) { int k = geo_program ? geo_program(text, data) : -1; if (k < 0) { missed(0xff, 0); return; } geo_kind = k; mode = 0; nl = 1; dirty = 3; omh = 0x080cff; oml = 0; s2d_reset(&two); dark(); rare_start(); }      // what every program starts with
 // a triangle that the game has made itself, for the RDP as it is: a word with each RDPHALF_1 and RDPHALF_CONT, the last with
 // RDPHALF_2. GoldenEye draws its skies so. It goes out in one piece, and only if it is whole: the RDP would take what follows for its rest
 static uint32_t own[44]; static int owns;
@@ -297,7 +360,7 @@ static void own_word(uint32_t w, int last) {
 }
 unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
     uint32_t st[32], half = 0; int d = 0; R = rdram; o = o0 = out; oe = out + words; sp = 0; memset(seg, 0, sizeof seg); mode = 0; nl = 1; texon = 1; tile = 0; fm = fo = 0; ts = tt = 1.f/64; dirty = 3; sc[0] = sc[1] = 0; sc[2] = 320; sc[3] = 240; omh = oml = 0;
-    memset(vb, 0, sizeof vb); memset(look, 0, sizeof look); omh = 0x080cff; oml = 0; s2d_reset(&two); dark(); owns = 0; if (geo_kind != 2) look[0][1] = look[1][0] = 127;     // what the programs start with: the older ones have S go up and T sideways
+    memset(vb, 0, sizeof vb); memset(look, 0, sizeof look); omh = 0x080cff; oml = 0; s2d_reset(&two); dark(); rare_start(); owns = 0; if (geo_kind != 2) look[0][1] = look[1][0] = 127;     // what the programs start with: the older ones have S go up and T sideways
     unsigned left = 400000; pc &= 0x7fffff;
     while (left--) {
         if (o >= geo_mark) o = geo_send(o);
@@ -317,17 +380,19 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
                 pc += 16; continue; }
             if (op == 0xed) { sc[0] = (a >> 12 & 0xfff)*.25f; sc[1] = (a & 0xfff)*.25f; sc[2] = (b >> 12 & 0xfff)*.25f; sc[3] = (b & 0xfff)*.25f; }
             if (op == 0xf7) fill = b;
-            if (op == 0xef) { omh = a; oml = b; }
+            if (op == 0xef && !geo_rare) { omh = a; oml = b; }
             if (op == 0xf6) { N(geo_n.rect++);
 #ifdef COUNT
                 double x1 = (a >> 14 & 0x3ff)+1, y1 = (a >> 2 & 0x3ff)+1, x0 = b >> 14 & 0x3ff, y0 = b >> 2 & 0x3ff; if (x1 > sc[2]) x1 = sc[2]; if (y1 > sc[3]) y1 = sc[3]; if (x1 > x0 && y1 > y0) pixels((x1-x0)*(y1-y0));
 #endif
             }
             if (op == 0xff) { uint32_t p = phys(b); int i = 0; while (i < 3 && geo_image[i] && geo_image[i] != p) i++; geo_image[i] = p; }
+            if (op == 0xfd && rare_t && rare_t < 41) b += rare_s[rare_t++ - 1];
             emit(a); emit(op >= 0xfd ? phys(b) : b); continue;
         }
         if (op == 0xe9 && note) noted();
         if (op >= 0xe6 && op <= 0xe9) { emit(a); emit(b); continue; }
+        if (geo_rare && rare(op, a, b)) continue;
         if ((geo_kind == 0 || geo_kind == 3 || geo_kind == 1 && geo_early) && op >= 0xb2 && op <= 0xb4) { if (!geo_five) own_word(b, op == 0xb3); else if (op != 0xb4) own_word(b, op == 0xb2); continue; }     // in the later programs b2 and b3 are others
         if (op == (new ? 0xe1 : 0xb4)) { half = b; continue; }
         if (op == (new ? 0xdd : 0xaf)) { program(phys(b), phys(half)); continue; }

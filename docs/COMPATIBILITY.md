@@ -18,16 +18,18 @@ by hand and found nothing wrong in the part they played, which is seldom the who
 | Banjo-Kazooie | USA, Rev 1 | Good | opening and menu | not noted | froze once at the title, before the repair of log 48; not since |
 | Command & Conquer | USA | Perfect | not noted; by script into the first mission | not noted | |
 | Conker's Bad Fur Day | USA | Perfect | opening and the first part | yes | |
+| Diddy Kong Racing | USA, Rev 1 | Perfect | not noted; by script into the adventure | not noted | |
 | Donkey Kong 64 | not noted | Good | not noted | not noted | Donkey Kong misses a vine in the intro, as on MiSTer |
 | GoldenEye 007 | USA | Perfect | the first mission, the Dam, to its end | yes | |
+| Jet Force Gemini | USA | Not yet | the intro, then walking about | not noted | its copy protection takes the console for a copier: no weapon fires and Juno only walks, so it cannot be finished |
 | Kirby 64: The Crystal Shards | USA | Perfect | not noted | not noted | |
 | Mario Kart 64 | USA | Perfect | several races | not noted | |
 | Mega Man 64 | USA | Perfect | not noted | not noted | |
 | Paper Mario | USA | Perfect | not noted | not noted | |
 | Perfect Dark | USA, Rev 1 | Perfect | half of the first mission | not noted | |
 | Pokemon Snap | USA | Perfect | not noted | not noted | |
-| Pokemon Stadium | USA, Rev 2 | Perfect | not noted | not noted | |
 | Pokemon Stadium 2 | USA | Perfect | not noted | not noted | |
+| Pokemon Stadium | USA, Rev 2 | Perfect | not noted | not noted | |
 | South Park | USA | Perfect | not noted; by script into the first stage | needs a Controller Pak | |
 | Star Fox 64 | USA, Rev 1 | Perfect | the first mission | not noted | |
 | Star Wars: Shadows of the Empire | USA, Rev 2 | Perfect | not noted | not noted | |
@@ -45,8 +47,9 @@ by hand and found nothing wrong in the part they played, which is seldom the who
 
 | Game | What is missing |
 | --- | --- |
-| Diddy Kong Racing | its own graphics program |
-| Jet Force Gemini | its own graphics program; on MiSTer it also hangs in the intro unless it is patched |
+| Banjo-Tooie | the answer of its lockout chip (6105), without which it shows no picture in an emulator; not tried here |
+| Indiana Jones and the Infernal Machine | its own graphics program, by Factor 5; not tried here |
+| Jet Force Gemini | the answer of its lockout chip (6105); the rest runs |
 
 A game that asks for a graphics command that is missing shows five digits in a corner of the picture: please note them with the game.
 
