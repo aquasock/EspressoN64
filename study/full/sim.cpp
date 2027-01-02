@@ -13,6 +13,9 @@
 #include <string>
 #include <vector>
 typedef unsigned char u8; typedef unsigned u32; typedef unsigned long long u64;
+#ifdef HAS_CARD
+#include "card.h"
+#endif
 int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
     auto* t = new Vn64_sys; auto* r = t->rootp; Vddr3_time ctl;
@@ -35,6 +38,9 @@ int main(int argc, char** argv) {
     int kind = 0; std::string sin, sout; std::vector<u8> sv, got, part; std::deque<u8> tx; int tb = 0, td = 0; bool dump = false, asked = false; size_t blk = 0; int tries = 0, again = 0; bool same = false;
     if (const char* e = getenv("SAVE")) { kind = e[0] - '0'; sin = strtok(strdup(e + 2), ","); sout = strtok(0, ","); FILE* g = fopen(sin.c_str(), "rb"); int c; while ((c = fgetc(g)) != EOF) sv.push_back(c); fclose(g); }
     auto give = [&](size_t b, int wrong) { u32 x = 0; for (int i = 0; i < 512; i++) { u8 v = sv[b * 512 + i]; x += v; if (wrong != 2 || i != 77) tx.push_back(v); } if (wrong == 1) x++; tx.push_back(x); tx.push_back(x >> 8); };
+#ifdef HAS_CARD
+    Card card; unsigned told = 0; bool serial = false; u64 begun = 0; if (const char* e = getenv("CARD")) { card.open(e); memset(&ddr[0x11000000], 0, rom.size()); memset(&ddr[0x11000000], 0x5a, card.file.size() - 12); }
+#endif
     auto shot = [&](const std::string& n) { FILE* o = fopen(n.c_str(), "wb"); fprintf(o, "P6 640 480 255\n"); fwrite(hp.data(), 1, hp.size(), o); fclose(o); };
     for (u64 k = 0; !stop && k < us * 900; k++) {
         bool e1 = k % 20 == 0, ec = k % 13 == 0, ev = k >= vnext, eo = k % 36 == 9, es = k % 18 == 7, ep = k % 12 == 4;
@@ -56,7 +62,17 @@ int main(int argc, char** argv) {
             if (ctl.dv) { if (rd.empty()) return fprintf(stderr, "an answer to nobody\n"), 1; t->x_rvalid = 1; memcpy(&t->x_rdata, &ddr[(u64)rd.front() * 32], 32); if (rd.front() == bada / 32 && !--badn) { ((u8*)&t->x_rdata)[9] = ((u8*)&t->x_rdata)[1]; fprintf(stderr, "planted in the DDR3's answer\n"); } rd.pop_front(); }
         }
         if (es) {
-            t->up = ++ns > 30; if (ns == 40) { r->n64_sys__DOT__size = rom.size(); r->n64_sys__DOT__kind = kind; r->n64_sys__DOT__ls = kind && !getenv("QUICK") ? 5 : 4; }
+            t->up = ++ns > 30;
+#ifdef HAS_CARD
+            card.tick(t->sd_clk, t->sd_cmd_o, t->sd_cmd_oe); t->sd_cmd_i = card.cmd; t->sd_dat_i = card.dat;
+            if (card.on) {
+                auto seen = [&](const char* w) { size_t i = said.find(w); if (i == said.npos) return false; printf("[%.3f ms] %s\n", ns / 50000., w); said.erase(0, i + strlen(w)); return true; };
+                if (ns == 400) { u8 b[14] = {'N', '6', '4', 'C', (u8)kind, 0x9f, 0xf3, 0x2b, 0x75, 0x64, 0xd2, 0xc0, 0x81}; u8 x = 0; for (int i = 4; i < 13; i++) x -= b[i]; b[13] = x; tx.insert(tx.end(), b, b + 14); }
+                if ((!told && seen("set ok")) || (told && told < card.runs.size() - (card.what == "cut") && seen("card ok"))) { auto v = card.tell(told++); tx.insert(tx.end(), v.begin(), v.end()); begun = begun ? begun : ns; }
+                if (!serial && (seen("card bad") || seen("rom bad"))) { serial = true; if (card.what == "game") card.file[card.file.size() / 2] ^= 1; tx.insert(tx.end(), card.file.begin(), card.file.end()); }
+            } else
+#endif
+            if (ns == 40) { r->n64_sys__DOT__size = rom.size(); r->n64_sys__DOT__kind = kind; r->n64_sys__DOT__ls = kind && !getenv("QUICK") ? 5 : 4; }
             if (td) td--; else if (tb) { t->rx = tb == 10 ? 0 : tb == 1 ? 1 : tx.front() >> (9 - tb) & 1; if (--tb == 0) tx.pop_front(); td = 9; } else if (!tx.empty()) { tb = 10; }
             if (!bb) { if (!TX) bb = 1, bd = 0; }
             else if (++bd == 10 * bb + 4) { if (bb <= 8) bv = (bv >> 1) | (TX << 7); else if (dump && (!part.empty() || bv == '<')) {

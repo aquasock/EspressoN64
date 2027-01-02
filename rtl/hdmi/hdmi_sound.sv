@@ -15,7 +15,12 @@ module hdmi_sound (
     end
     logic [15:0] word [1:0];
     assign word[0] = left, word[1] = right;
-    hdmi #(.VIDEO_ID_CODE(1), .START_X(2), .VENDOR_NAME({"EspressN"}), .PRODUCT_DESCRIPTION({"EspressoN64", 40'd0})) transmitter (
+`ifdef HD
+    localparam int CODE = 4;        // 1280x720, 1650 by 750 clocks
+`else
+    localparam int CODE = 1;
+`endif
+    hdmi #(.VIDEO_ID_CODE(CODE), .START_X(2), .VENDOR_NAME({"EspressN"}), .PRODUCT_DESCRIPTION({"EspressoN64", 40'd0})) transmitter (
         .clk_pixel_x5(clk_pixel_x5), .clk_pixel(clk_pixel), .clk_audio(snd), .audio_rate_48k(1'b1), .reset(reset), .reset_full(reset),
         .rgb(rgb), .audio_sample_word(word), .tmds(tmds), .tmds_clock(tmds_clock),
         .cx(), .cy(), .frame_width(), .frame_height(), .screen_width(), .screen_height());

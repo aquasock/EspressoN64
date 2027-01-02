@@ -20,9 +20,9 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Picture | 640x480 over HDMI, with dithering and interlaced modes |
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
-| Other games | see the [compatibility chart](docs/COMPATIBILITY.md): 29 games tried, 25 of them played by hand without a fault found |
+| Other games | see the [compatibility chart](docs/COMPATIBILITY.md): 30 games tried, 26 of them played by hand without a fault found |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |
-| Menu, loading without a PC | by [EspressoTang](https://github.com/aquasock/EspressoTang)'s launcher, from its SD card |
+| Menu, loading without a PC | by [EspressoTang](https://github.com/aquasock/EspressoTang)'s launcher, from its SD card, which the core reads the game from by itself |
 | Saves | EEPROM, SRAM and Flash, kept on that card, and all three saved and loaded again on the board; Flash needs the BL616 firmware of EspressoTang's log 75 or later; no Controller Pak |
 
 ### The controller
@@ -80,18 +80,15 @@ EspressoTang's repository is not public yet, so for now others can build an imag
     # once: MiSTer's core, at the commit used here
     bash measure/setup.sh
 
-    # the FPGA's image: the netlist takes two minutes, eight seeds at once about an hour and a half
-    export NEXTPNR_HIMBAECHEL=.../nextpnr-himbaechel APICULA_FORK=.../apicula
+    # the FPGA's image: the netlist takes two minutes, six seeds at once an hour and a half to two hours
+    export NEXTPNR_HIMBAECHEL=.../nextpnr-himbaechel APICULA_FORK=.../apicula    # if they are not build/npnr2 and build/apicula
     ONLY=netlist bash study/ae350/build.sh
     ONLY=pnr bash study/ae350/build.sh 1 2 3 4 5 6 7 8
 
-Use a seed whose lines at the end show no negative slack. Of the last six, one of the five that were let finish did, by 0.02 ns; of the eight before, five of seven. `fpga/sta.py` by hand is to be run as
+Use a seed whose lines at the end show no negative slack. Of the last three that were finished one did, by 0.33 ns. About 20 minutes in, each seed's `nextpnr.log` must say that `clk1x`, `clk93`, `pclk`, `mclk` and `pix` were "routed using global resources only"; `build.sh` stops a seed that does not, as it would never end. `NAME=` builds in another folder of `build/`. `HD=1` makes the picture 1280x720 instead; that has passed its simulations, but no seed has met its clocks yet and it has not run on the board. `fpga/sta.py` by hand is to be run as
 `build/study_ae350/t/fpga/sta.py`: the one in `fpga/` has an older image's clocks. Each image's DDR3
 settings are also compared with those of an image by Gowin's own tool, `build/ddr3_ctrl/vendor/impl/pnr/probe.fs` in
 TinyVCMI, which is not in its repository; without it a seed says "FAIL DDR3 settings", though its `n64.fs` is written.
-
-    # the DDR3's read delay eight taps lower than the training would set it, as the image in use has it; then gowin_pack as in fpga/n64/pnr.sh
-    python3 study/ae350/early.py build/study_ae350/pnr/s7/routed.json early.json 8
 
     # the core as EspressoTang loads it
     ../EspressoTang/tools/core_file.py n64.fs n64.core
@@ -103,6 +100,8 @@ TinyVCMI, which is not in its repository; without it a seed says "FAIL DDR3 sett
     BOARD_ADDRESS=... tools/run_test.py --seconds 60 --rom GAME_ae350.z64 n64.core said.txt
 
 The FPGA's flash is not touched, and EspressoTang comes back by itself at the end.
+
+The DDR3's read delay is set eight taps lower than its training would, in the source; `study/ae350/early.py` changes it in an image that is routed already.
 
 ## Tools and tests
 
@@ -119,9 +118,9 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
   the cartridge prints; `--save KIND:FILE` gives it a save and keeps what it wrote. `tools/play.py FILE.core CART.z64` plays with the PC's keyboard: arrows
   for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
 - `study/ae350/sim.sh` simulates the whole console, and `study/ae350/vi_test.sh` after it checks every pixel
-  of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same, also with little room for the RDP's list, `share_test.sh` that nothing is lost which the game writes beside the sound's in the same 32 bytes, `aside_test.sh` the same on the PC with random writes, `threads_test.sh` the list of a stopped game's threads, `chip_test.sh` the 6105's answers and the cartridge's speed, `boot_test.sh` that a game finds its own boot code on the cartridge, and `mend_test.sh` that a word of the AE350's program or variables that came wrong from the DDR3 is fetched again, while real damage stops it;
+  of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same, also with little room for the RDP's list, `share_test.sh` that nothing is lost which the game writes beside the sound's in the same 32 bytes, `aside_test.sh` the same on the PC with random writes, `threads_test.sh` the list of a stopped game's threads, `chip_test.sh` the 6105's answers and the cartridge's speed, `card_test.sh` that the core loads a game from a simulated SD card, and over the serial port when the card is missing, slow or wrong (`study/rdp/n64_card.v`), `boot_test.sh` that a game finds its own boot code on the cartridge, and `mend_test.sh` that a word of the AE350's program or variables that came wrong from the DDR3 is fetched again, while real damage stops it;
   `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera, `near_test.sh` there what is too near to it, `light_test.sh` lights, reflections and matrices written over, `point_test.sh` Acclaim's and Conker's Bad Fur Day's lights that stand somewhere, `s2d_test.sh` the 2D program's backgrounds and sprites, against what the games' own programs make of them, `cmd_test.sh` commands that few games use, for eight games' programs, and `own_test.sh` that triangles made by a game itself come through whole; `study/cpu/check.sh` checks the CPU against an interpreter with
-  random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound.
+  random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound, with `HD=1` those of 1280x720.
   `study/rdp/wii_test.sh` checks the controller's reader against a simulated controller and finds four wrong readers;
   `study/ae350/pad_test.sh`, after `sim.sh`, has a cartridge ask the simulated console for it, and `save_test.sh` there has one
   read and change what it finds in each kind of save memory, with faults on the way in and out.

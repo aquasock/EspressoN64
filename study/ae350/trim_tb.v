@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // trim_test.sh's bench: the DDR3's training core as it was and trimmed, side by side on one made-up memory and PHY, each
 // output and the training's whole report compared at every clock from power-up to the hand-over (or the third failure).
-// The PHY's hidden answers are drawn from +seed: each lane's gate, RCLKSEL, CALIB count and window of taps, each pin's
+// The PHY's hidden answers are drawn from +seed: each lane's gate, RCLKSEL, CALIB count and window of taps (70 to 83, the board's are 74 to 83), each pin's
 // framing, and the write alignment, of which one or two pass. Seeds from 100 on have a pin that nothing frames.
 `timescale 1ns / 1ps
 module trim_tb;
@@ -66,7 +66,7 @@ module trim_tb;
     function [31:0] d(input integer n); begin draw = draw ^ (draw << 13); draw = draw ^ (draw >> 17); draw = draw ^ (draw << 5); d = draw >> 5; end endfunction
     initial begin
         if (!$value$plusargs("seed=%d", s)) s = 1; draw = s * 32'h9e3779b9 + 32'h1234567;
-        for (l = 0; l < 4; l = l + 1) begin P[l] = d(0) % 3; R[l] = d(0) % 7; C[l] = d(0) % 8; U[l] = 1 + d(0) % 6; tap[l] = 0; lcal[l] = 0; end
+        for (l = 0; l < 4; l = l + 1) begin P[l] = d(0) % 3; R[l] = d(0) % 7; C[l] = d(0) % 8; U[l] = 66 + d(0) % 14; tap[l] = 0; lcal[l] = 0; end
         for (i = 0; i < 4; i = i + 1) begin p = d(0) % 8; for (l = 0; l < 8; l = l + 1) begin F[8*i + l] = (p + d(0) % 3) % 8; pinc[8*i + l] = 0; end end
         W = d(0) % 62; two = d(0) % 2; if (s >= 100) stuck = d(0) % 32;
         for (i = 0; i < 32768; i = i + 1) mem[i] = 0;

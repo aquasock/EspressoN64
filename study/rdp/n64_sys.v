@@ -15,12 +15,14 @@
 // (wii_pad.v), and a byte that makes the sum of the ten 0: "N64 set ok" or "N64 set bad". With something to save in, what was saved is
 // asked for after "N64 rom ok", and "N64 save ok" starts the game. While it runs "V" asks for it back: "N64 save no" if the game
 // has written nothing since, else "N64 save is", the blocks, "N64 save end". HOME and - held say "N64 home" twice a second.
+// Or the cartridge comes from the SD card, a file that begins with "N64R" and the rest: n64_card.v has what is said for that.
 `default_nettype none
 module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     input  wire         clk1x, clk93, clk2x, clkvid, sys_clk,
     input  wire         up,                             // sys_clk: clocks and DDR3 are ready
     input  wire         rx,
     output reg          tx = 1'b1,
+    output wire         sd_clk, sd_cmd_o, sd_cmd_oe, input wire sd_cmd_i, input wire [3:0] sd_dat_i,     // the SD card, read only: n64_card.v
     input  wire         scl_in, sda_in, output wire scl_low, sda_low,       // the USB-A port's I2C bus: wii_pad.v
     input  wire         pclk, prst,
     output wire         x_valid, input wire x_ready, output wire x_we, output wire [24:0] x_addr,
@@ -63,7 +65,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     reg  [23:0] waddr_l = 24'd0;
     reg         w_tog = 1'b0;
     reg  [24:0] quiet = 25'd0;
-    reg  [3:0]  say = 4'd0;                             // 1 ready, 2 ok, 3 bad, 4 and 5 the settings, 6 to 9 what is saved, 10 HOME and -
+    reg  [3:0]  say = 4'd0;                             // 1 ready, 2 ok, 3 bad, 4 and 5 the settings, 6 to 9 what is saved, 10 HOME and -, 11 to 13 the card
     reg  [2:0]  kind = 3'd0;                            // savemem's SAVETYPE
     reg  [63:0] map = 64'h81C0D264752BF39F;             // wii_pad.v
     reg  [71:0] set = 72'd0;
@@ -77,8 +79,17 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
     reg  [2:0]  jn = 3'd0;
     reg  [31:0] jsh = 32'd0, pad_l = 32'd0;
     reg         pad_t = 1'b0;
+    // the cartridge's bytes, from the serial port or the card
+    wire        c_mine, c_have, c_on, c_ok, c_bad;
+    wire [7:0]  c_byte;
+    wire        lgot = c_mine ? c_have : rgot;
+    wire [7:0]  lbyte = c_mine ? c_byte : rbyte;
+    wire        loading = ls == L_HEAD || ls == L_DATA;
+    n64_card card (.clk(sys_clk), .got(rgot), .byte_in(rbyte), .listen(up && ls == L_WAIT), .live(ls == L_WAIT || loading), .drop(!up || say == 4'd3),
+        .mine(c_mine), .have(c_have), .byte_out(c_byte), .on(c_on), .ok(c_ok), .bad(c_bad),
+        .sd_clk(sd_clk), .cmd_o(sd_cmd_o), .cmd_oe(sd_cmd_oe), .cmd_i(sd_cmd_i), .dat_i(sd_dat_i));
     always @(posedge sys_clk) begin
-        say <= 4'd0;
+        say <= c_on ? 4'd11 : c_ok && loading ? 4'd12 : c_bad ? 4'd13 : 4'd0;
         ask <= 1'b0; s_in <= 1'b0; s_out <= 1'b0;
         changed <= {changed[0], pending};
         home_n <= !home ? 25'd0 : home_n == 25'd25_000_000 ? 25'd1 : home_n + 1'b1;
@@ -87,7 +98,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
         if (!up) begin ls <= L_WAIT; quiet <= 25'd0; end
         else case (ls)
             L_WAIT: begin
-                if (rgot) magic <= {rbyte, magic[31:8]};
+                if (lgot) magic <= {lbyte, magic[31:8]};
                 if (magic == 32'h5234364e) begin ls <= L_HEAD; hn <= 3'd0; magic <= 32'd0; end
                 if (magic == 32'h4334364e) begin ls <= L_SET; setn <= 4'd0; sum <= 32'd0; quiet <= 25'd0; magic <= 32'd0; end
                 if (quiet == 25'd25_000_000) begin quiet <= 25'd0; say <= 4'd1; end
@@ -99,18 +110,20 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
                     setn <= setn + 1'b1; sum <= sum + rbyte; quiet <= 25'd0;
                     if (setn != 4'd9) set <= {rbyte, set[71:8]};
                 end else if (quiet == 25'd25_000_000) begin say <= 4'd5; ls <= L_WAIT; quiet <= 25'd0; end
-            L_HEAD: if (rgot) begin
-                if (!hn[2]) size <= {rbyte, size[31:8]}; else want <= {rbyte, want[31:8]};
+            L_HEAD: if (c_bad) ls <= L_WAIT;
+              else if (lgot) begin
+                if (!hn[2]) size <= {lbyte, size[31:8]}; else want <= {lbyte, want[31:8]};
                 hn <= hn + 1'b1;
                 n <= 32'd0; sum <= 32'd0;
                 if (hn == 3'd7) ls <= L_DATA;
             end
             L_DATA: if (n == size) begin ls <= L_TAIL; quiet <= 25'd0; end
-                else if (rgot) begin
-                    n <= n + 1'b1; sum <= sum + rbyte; quiet <= 25'd0;
-                    word <= {rbyte, word[63:8]};
+                else if (c_bad) begin ls <= L_WAIT; quiet <= 25'd0; end
+                else if (lgot) begin
+                    n <= n + 1'b1; sum <= sum + lbyte; quiet <= 25'd0;
+                    word <= {lbyte, word[63:8]};
                     if (n[2:0] == 3'd7) begin
-                        wdata_l <= {rbyte, word[63:8]};
+                        wdata_l <= {lbyte, word[63:8]};
                         waddr_l <= 24'h200000 + n[26:3];        // MiSTer keeps it at 16 MiB
                         w_tog <= ~w_tog;
                     end
@@ -380,7 +393,7 @@ module n64_sys #(parameter PIF = "pif.hex", parameter integer BAUD_DIV = 10) (
                 mk <= 1'b1; mn <= 7'd14; told <= 4'd0;
                 case (told)
                     4'd1: msg <= "N64 ready   \r\n"; 4'd2: msg <= "N64 rom ok  \r\n"; 4'd3: msg <= "N64 rom bad \r\n"; 4'd4: msg <= "N64 set ok  \r\n"; 4'd5: msg <= "N64 set bad \r\n";
-                    4'd6: msg <= "N64 save ok \r\n"; 4'd7: msg <= "N64 save no \r\n"; 4'd8: msg <= "N64 save is \r\n"; 4'd9: msg <= "N64 save end\r\n"; default: msg <= "N64 home    \r\n";
+                    4'd6: msg <= "N64 save ok \r\n"; 4'd7: msg <= "N64 save no \r\n"; 4'd8: msg <= "N64 save is \r\n"; 4'd9: msg <= "N64 save end\r\n"; 4'd11: msg <= "N64 card on \r\n"; 4'd12: msg <= "N64 card ok \r\n"; 4'd13: msg <= "N64 card bad\r\n"; default: msg <= "N64 home    \r\n";
                 endcase
             end
             ask: begin mk <= 1'b0; mn <= 7'd48; msg <= {"N64ST ", 64'd0}; st <= {c_dr, c_dw, c_sr, c_f, c_la}; end

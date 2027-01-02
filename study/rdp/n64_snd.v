@@ -4,16 +4,21 @@
 `default_nettype none
 module n64_snd (
     input  wire         clk, tick, input wire [15:0] l, r,      // the game's: new with tick
-    input  wire         pix,                                    // 25 MHz
+    input  wire         pix,                                    // 25 MHz, or with HD 74.25
     output reg  [15:0]  left = 16'd0, output reg [15:0] right = 16'd0, output reg snd = 1'b0      // snd: they are new
 );
-    // ---- pix: 48,000 of 25,000,000 is 6 of 3125; the last answer goes out and the next is asked for
-    reg  [11:0] ph = 12'd0;
+    // ---- pix: 48,000 of 25,000,000 is 6 of 3125, of 74,250,000 8 of 12375; the last answer goes out and the next is asked for
+`ifdef HD
+    localparam [13:0] STEP = 14'd8, ALL = 14'd12375;
+`else
+    localparam [13:0] STEP = 14'd6, ALL = 14'd3125;
+`endif
+    reg  [13:0] ph = 14'd0;
     reg         ask = 1'b0;
     reg  [15:0] al = 16'd0, ar = 16'd0;                         // still long before they are taken
     always @(posedge pix) begin
-        snd <= ph >= 12'd3119; ph <= ph >= 12'd3119 ? ph - 12'd3119 : ph + 12'd6;
-        if (ph >= 12'd3119) begin ask <= !ask; left <= al; right <= ar; end
+        snd <= ph >= ALL - STEP; ph <= ph >= ALL - STEP ? ph - (ALL - STEP) : ph + STEP;
+        if (ph >= ALL - STEP) begin ask <= !ask; left <= al; right <= ar; end
     end
     // ---- clk: how far between two of the game's, of how much
     reg  [15:0] l0 = 16'd0, l1 = 16'd0, r0 = 16'd0, r1 = 16'd0;

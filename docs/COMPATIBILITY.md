@@ -25,6 +25,7 @@ by hand and found nothing wrong in the part they played, which is seldom the who
 | Jet Force Gemini | USA | Perfect | not noted; runs and shoots | yes | |
 | Kirby 64: The Crystal Shards | USA | Perfect | not noted | not noted | |
 | Mario Kart 64 | USA | Perfect | several races | not noted | |
+| Mario Tennis | not noted | Perfect | not noted | not noted | |
 | Mega Man 64 | USA | Perfect | not noted | not noted | |
 | Paper Mario | USA | Perfect | not noted | not noted | |
 | Perfect Dark | USA, Rev 1 | Perfect | half of the first mission | not noted | |

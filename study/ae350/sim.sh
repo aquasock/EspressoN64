@@ -24,9 +24,9 @@ bash "$here/test.sh" test.z64 2>&1 | grep -v warning; DEFS=-DKEEP=1 bash "$here/
 one() {     # NAME, what stands for the AE350
     local n=$1; shift
     verilator --cc --exe --build -j 8 -O3 --x-assign 0 --x-initial 0 -Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN --no-assert -DSIM -DFULL_CPU --Mdir "obj_$n" --top-module ae_top \
-        -CFLAGS "-O3 -march=native" -o "$d/sim_$n" "$u/sim.vlt" "$d/sim.cpp" "$d/obj_t/libVddr3_time.a" -CFLAGS "-I$d/obj_t" "$@" n64top.v \
+        -CFLAGS "-O3 -march=native -DHAS_CARD -I$here" -o "$d/sim_$n" "$u/sim.vlt" "$d/sim.cpp" "$d/obj_t/libVddr3_time.a" -CFLAGS "-I$d/obj_t" "$@" n64top.v \
         "$here"/{ae_top,ae350_rsp,rsp_window,ahb_ddr3,ahb_ram,ahb_boot_rom}.v "$root/study/rsp/setup.v" \
-        "$root/rtl/gowin/altera.v" "$d"/{n64_mem,n64_sys}.v "$r"/{n64_nine,n64_pic,n64_snd,n64_save,wii_pad,wii_model}.v "$u/cpu_port.v" "$root"/study/cpu/{cpu,core,fp,md,sys,l2}.v >"build_$n.log" 2>&1 || { grep -i -A3 error "build_$n.log" | head -20; return 1; }
+        "$root/rtl/gowin/altera.v" "$d"/{n64_mem,n64_sys}.v "$r"/{n64_nine,n64_pic,n64_snd,n64_save,n64_card,wii_pad,wii_model}.v "$u/cpu_port.v" "$root"/study/cpu/{cpu,core,fp,md,sys,l2}.v >"build_$n.log" 2>&1 || { grep -i -A3 error "build_$n.log" | head -20; return 1; }
 }
 one bus "$here/soc_sim.v" & a=$!; one iss "$here"/soc_iss.{v,cpp} & b=$!; wait $a; wait $b
 timeout 250 ./sim_iss keep.z64 --us "${US:-400000}" --until end >keep.txt 2>&1 & c=$!
