@@ -6,6 +6,8 @@
         .equ TRIS, 250
         .equ LIST, 0x100000             # the display list, 0x110000 what it points to, 0x120000 the "microcode's data"
         .equ OUT, 0x130000              # the RDP's list: short, so that it is used more than once
+        .equ KEEP, 0                    # where a program keeps what it needs to go on after it yielded, and how large that is
+        .equ KEEP_SIZE, 0
         .equ PICS, 0x200000             # two pictures, 0x40000 apart
         .text
         .word 0x80371240, 0xf, 0x80000400, 0, 0, 0, 0, 0
@@ -23,7 +25,7 @@ start:  lui   $8, 0xa400                # it works from the RDRAM, cached
         addiu $9, $9, 0x1000 + main - 0xa4000000
         jr    $9
         nop
-main:   lui   $20, 0xb3ff
+main:   lui   $20, 0xb3ff               # from here on only bal: jal would go into DMEM, where the RDP's list may be
         lui   $21, 0xa460
         lui   $22, 0xa404
         lui   $8, 0xa400
@@ -49,7 +51,7 @@ main:   lui   $20, 0xb3ff
         ori   $10, $10, 0x1000
         li    $16, 12345
         li    $11, 32
-1:      jal   rand
+1:      bal   rand
         nop
         andi  $12, $16, 0xff            # x, y: -128 to 127
         addiu $12, $12, -128
@@ -80,7 +82,7 @@ main:   lui   $20, 0xb3ff
         addiu $10, $10, 4
         li    $11, TRIS
         lui   $13, 0xbf00
-1:      jal   rand
+1:      bal   rand
         nop
         li    $12, 0x3e3e3e             # three of the vertices, twice their number
         and   $12, $16, $12
@@ -108,7 +110,7 @@ draw:   lui   $9, 0xa010                # the colour image: the sixth command
         sw    $10, 0($9)
         move  $17, $0                   # the task's flags
         li    $4, 1
-again:  jal   go
+again:  bal   go
         nop
         beqz  $19, wait
         nop
@@ -117,7 +119,7 @@ again:  jal   go
         addiu $11, $11, -1
         li    $9, 0x400
         sw    $9, 0x10($22)
-wait:   jal   broken
+wait:   bal   broken
         nop
         andi  $10, $9, 0x100            # signal 1: it yielded
         beqz  $10, over
@@ -219,6 +221,10 @@ go:     lui   $9, 0xa400                # task $4 with flags $17
         sw    $10, 0xff0($9)
         li    $10, 0x1000
         sw    $10, 0xff4($9)
+        li    $10, KEEP
+        sw    $10, 0xff8($9)
+        li    $10, KEEP_SIZE
+        sw    $10, 0xffc($9)
         li    $10, 0x2b05               # not halted, not broken, an interrupt on BREAK; signals 0 to 2 off
         jr    $31
         sw    $10, 0x10($22)

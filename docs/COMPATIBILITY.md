@@ -16,15 +16,22 @@ by hand and found nothing wrong in the part they played, which is seldom the who
 | --- | --- | --- | --- | --- | --- |
 | Armorines: Project S.W.A.R.M. | USA | Perfect | not noted; by script into the first mission | needs a Controller Pak | |
 | Banjo-Kazooie | USA, Rev 1 | Good | opening and menu | not noted | froze once at the title, before the repair of log 48; not since |
+| Command & Conquer | USA | Perfect | not noted; by script into the first mission | not noted | |
 | Conker's Bad Fur Day | USA | Perfect | opening and the first part | yes | |
 | Donkey Kong 64 | not noted | Good | not noted | not noted | Donkey Kong misses a vine in the intro, as on MiSTer |
 | GoldenEye 007 | USA | Perfect | the first mission, the Dam, to its end | yes | |
 | Kirby 64: The Crystal Shards | USA | Perfect | not noted | not noted | |
 | Mario Kart 64 | USA | Perfect | several races | not noted | |
+| Mega Man 64 | USA | Perfect | not noted | not noted | |
+| Paper Mario | USA | Perfect | not noted | not noted | |
 | Perfect Dark | USA, Rev 1 | Perfect | half of the first mission | not noted | |
+| Pokemon Snap | USA | Perfect | not noted | not noted | |
+| Pokemon Stadium | USA, Rev 2 | Perfect | not noted | not noted | |
+| Pokemon Stadium 2 | USA | Perfect | not noted | not noted | |
 | South Park | USA | Perfect | not noted; by script into the first stage | needs a Controller Pak | |
 | Star Fox 64 | USA, Rev 1 | Perfect | the first mission | not noted | |
 | Star Wars: Shadows of the Empire | USA, Rev 2 | Perfect | not noted | not noted | |
+| StarCraft 64 | USA | Perfect | not noted; by script into the first tutorial | not noted | |
 | Super Mario 64 | Japan | Perfect | ten minutes by hand; a recorded speedrun to the ending | not noted | |
 | Super Mario 64 | USA | Starts | title and demos | not noted | |
 | Super Smash Bros. | USA | Good | a match of four, three stages alone | not noted | froze once in a match of its own demonstration |
