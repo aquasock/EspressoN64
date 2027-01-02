@@ -31,6 +31,7 @@ by hand and found nothing wrong in the part they played, which is seldom the who
 | Turok 2: Seeds of Evil | USA, Rev 1 | Perfect | not noted; by script the opening scene | needs a Controller Pak | |
 | Wave Race 64 | USA, Rev 1 | Perfect | races | not noted | |
 | Yoshi's Story | USA | Perfect | not noted | not noted | |
+| Zelda: Majora's Mask | USA | Perfect | not noted | yes | |
 | Zelda: Ocarina of Time | USA, Rev 2 | Perfect | opening, Link's house, Kokiri Forest | yes | |
 
 ## Not yet
@@ -46,7 +47,7 @@ A game that asks for a graphics command that is missing shows five digits in a c
 
 - **Controller Pak and Rumble Pak**: neither is there. Games that save only on a Controller Pak can be played but not saved.
 - **Players**: one controller; the other three ports are empty.
-- **Flash saves**: only simulated, no game that uses them has been tried.
+- **Flash saves**: they work, seen with Majora's Mask. They need the BL616 firmware of EspressoTang's log 75 or later; with an older one these games do not start and the launcher comes back.
 
 ## Faults that are not this console's
 

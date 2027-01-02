@@ -20,10 +20,10 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Picture | 640x480 over HDMI, with dithering and interlaced modes |
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
-| Other games | see the [compatibility chart](docs/COMPATIBILITY.md): 17 games tried, 14 of them played by hand without a fault found |
+| Other games | see the [compatibility chart](docs/COMPATIBILITY.md): 18 games tried, 15 of them played by hand without a fault found |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |
 | Menu, loading without a PC | by [EspressoTang](https://github.com/aquasock/EspressoTang)'s launcher, from its SD card |
-| Saves | EEPROM, SRAM and Flash, to be kept on that card: EEPROM and SRAM were saved and loaded again on the board, Flash **has only been simulated**; no Controller Pak |
+| Saves | EEPROM, SRAM and Flash, kept on that card, and all three saved and loaded again on the board; Flash needs the BL616 firmware of EspressoTang's log 75 or later; no Controller Pak |
 
 ### The controller
 
