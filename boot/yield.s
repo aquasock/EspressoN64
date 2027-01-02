@@ -179,8 +179,9 @@ over:   lui   $9, 0xa430                # the RDP too
         li    $10, 0x676f6f64           # "good"
         b     put
         nop
-early:  b     put
-        li    $10, 0x73796e63           # "sync"
+early:  li    $10, 0x73796e63           # "sync"
+        b     put
+        nop
 bad:    li    $10, 0x62616420           # "bad "
 put:    lw    $9, 0x10($21)
         andi  $9, $9, 3

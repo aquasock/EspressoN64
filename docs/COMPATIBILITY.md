@@ -16,12 +16,13 @@ by hand and found nothing wrong in the part they played, which is seldom the who
 | --- | --- | --- | --- | --- | --- |
 | Armorines: Project S.W.A.R.M. | USA | Perfect | not noted; by script into the first mission | needs a Controller Pak | |
 | Banjo-Kazooie | USA, Rev 1 | Good | opening and menu | not noted | froze once at the title, before the repair of log 48; not since |
+| Banjo-Tooie | USA | Good | not noted | yes | its demonstration runs too fast, as on MiSTer; play does not |
 | Command & Conquer | USA | Perfect | not noted; by script into the first mission | not noted | |
-| Conker's Bad Fur Day | USA | Perfect | opening and the first part | yes | |
+| Conker's Bad Fur Day | USA | Perfect | opening, past the scarecrow, to the mouse that burps | yes | froze in talks before the repairs of log 56; not since |
 | Diddy Kong Racing | USA, Rev 1 | Perfect | not noted; by script into the adventure | not noted | |
 | Donkey Kong 64 | not noted | Good | not noted | not noted | Donkey Kong misses a vine in the intro, as on MiSTer |
 | GoldenEye 007 | USA | Perfect | the first mission, the Dam, to its end | yes | |
-| Jet Force Gemini | USA | Not yet | the intro, then walking about | not noted | its copy protection takes the console for a copier: no weapon fires and Juno only walks, so it cannot be finished |
+| Jet Force Gemini | USA | Perfect | not noted; runs and shoots | yes | |
 | Kirby 64: The Crystal Shards | USA | Perfect | not noted | not noted | |
 | Mario Kart 64 | USA | Perfect | several races | not noted | |
 | Mega Man 64 | USA | Perfect | not noted | not noted | |
@@ -41,15 +42,14 @@ by hand and found nothing wrong in the part they played, which is seldom the who
 | Wave Race 64 | USA, Rev 1 | Perfect | races | not noted | |
 | Yoshi's Story | USA | Perfect | not noted | not noted | |
 | Zelda: Majora's Mask | USA | Perfect | not noted | yes | |
+| Zelda: Ocarina of Time Redux | a hack; version not noted | Perfect | to the sword and the shield | not noted | |
 | Zelda: Ocarina of Time | USA, Rev 2 | Perfect | opening, Link's house, Kokiri Forest | yes | |
 
 ## Not yet
 
 | Game | What is missing |
 | --- | --- |
-| Banjo-Tooie | the answer of its lockout chip (6105), without which it shows no picture in an emulator; not tried here |
 | Indiana Jones and the Infernal Machine | its own graphics program, by Factor 5; not tried here |
-| Jet Force Gemini | the answer of its lockout chip (6105); the rest runs |
 
 A game that asks for a graphics command that is missing shows five digits in a corner of the picture: please note them with the game.
 

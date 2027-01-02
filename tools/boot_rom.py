@@ -10,6 +10,7 @@ SEED = {0x6170a4a1: 0x3f, 0x90bb6cb5: 0x3f, 0x0b050ee0: 0x78, 0x98bc2c86: 0x91, 
 game = bytearray(open(sys.argv[1], "rb").read())
 assert game[:4] == bytes.fromhex("80371240"), "not a .z64"
 code = bytes(game[0x40:0x1000]); kind = zlib.crc32(code)
+if os.environ.get("SEED_AS"): SEED[kind] = int(os.environ["SEED_AS"], 16)     # as if it were for that one: boot_test.sh
 if kind not in SEED: print(f"boot code {kind:08x} is not a known one: left as it is")
 elif SEED[kind] != 0x3f:
     game += bytes(-len(game) % 0x10000)

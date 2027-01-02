@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # In the place of a cartridge's boot code, where that is for another CIC than the 6102 (tools/boot_rom.py, which sets ORIG and
 # SEED before this): it puts the game's own boot code, from behind the game, where the PIF would have, and starts it with the seed
-# that it expects. pif.s, which is in the FPGA, always gives the 6102's. The game finds its header and boot code in DMEM as they were.
+# that it expects. pif.s, which is in the FPGA, always gives the 6102's. The game finds its header and boot code in DMEM as they were,
+# and on the cartridge too: Banjo-Tooie reads its boot code there, and makes no picture if it is another. rsp.c puts it back (own_boot),
+# for which the RSP is started once from here.
     .set noreorder
     .set noat
     .text
@@ -38,6 +40,14 @@ mover:
     sw    $10, 0x1000($9)
     addiu $9, $9, 4
     .endr
+    lui   $9, 0xa404                # the RSP, until it is over: no interrupt, and as it was
+    li    $10, 0x8d
+    sw    $10, 0x10($9)
+2:  lw    $10, 0x10($9)
+    andi  $10, $10, 1
+    beqz  $10, 2b
+    li    $10, 4
+    sw    $10, 0x10($9)
     li    $22, SEED
     lui   $11, 0xa400
     ori   $11, $11, 0x40

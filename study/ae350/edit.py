@@ -17,7 +17,17 @@ EDITS = {
     "n64top.vhd": [("      fb_room                 : in  std_logic;\n", PORTS + "      fb_room                 : in  std_logic;\n"),
                    ("   iRSP : entity work.RSP\n", "   iRSP : entity work.RSP\n@@")],
     # it clears the EEPROM a second after the start, when what was saved is in it: n64_save.v fills it always
-    "PIF.vhd": [("   signal INITDONE         : std_logic := '0';", "   signal INITDONE         : std_logic := '1';")],
+    # MiSTer's waits are counted in ticks of 62.5 MHz, and clk1x has 48.684 here: 13600, 1420 and 1986 (a byte on the controller's line, 32 us)
+    # are so many fewer, and the cartridge's count goes on by 9 in 7 ticks. CICTYPE says 6101 for all games: only those for a 6105 ask
+    # for its answer, so the PIF gives it to whoever asks.
+    "PIF.vhd": [("   signal INITDONE         : std_logic := '0';", "   signal INITDONE         : std_logic := '1';"),
+                ("if (CICTYPE = CIC_TYPE_6105 or CICTYPE = CIC_TYPE_7105) then", "if (true) then"),
+                ("slowcnt <= 13600;", "slowcnt <= 10594;"),
+                ("                  slowcnt <= 1420;", "                  slowcnt <= 1106;"), ("slowcnt       <= 1420;", "slowcnt       <= 1106;")],
+    "Gamepad.vhd": [("when (slowcnt = 1986) else", "when (slowcnt = 1547) else")],
+    "PI.vhd": [("   signal rom_slow_cnt           : unsigned(31 downto 0) := (others => '0');", "   signal rom_slow_cnt           : unsigned(31 downto 0) := (others => '0');\n   signal rom_slow_of7           : integer range 0 to 6 := 0;"),
+               ("            rom_slow_cnt <= rom_slow_cnt + 1;", """            if (rom_slow_of7 = 6) then rom_slow_of7 <= 0; else rom_slow_of7 <= rom_slow_of7 + 1; end if;
+            if (rom_slow_of7 = 0 or rom_slow_of7 = 3) then rom_slow_cnt <= rom_slow_cnt + 2; else rom_slow_cnt <= rom_slow_cnt + 1; end if;""")],
     "RDP_command.vhd": [
         ("   signal zbuffer : std_logic;     \n", """   signal zbuffer : std_logic;     
 

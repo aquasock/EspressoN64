@@ -257,16 +257,17 @@ static void four(unsigned i, unsigned j, unsigned k, unsigned l) {
 static int nearer(unsigned i, uint32_t x) { return i < 80 && (geo_byw ? (int)vb[i].w < (int32_t)x : (int32_t)(vb[i].sz*2048) < (int32_t)x); }
 // a command that is passed over and would show: the program, the command and its index, kept once each, and the newest drawn as
 // five digits into the corner of the next 150 pictures, as nothing else could say so while a game runs
-static int note;
+static int note; static uint32_t newest;
+void geo_tell(uint32_t x) { newest = x; note = 150; }    // something else to show there
 static void missed(int op, int index) {
-    uint32_t x = 0x1000000 | geo_kind << 16 | op << 8 | index; for (int i = 0; i < 8; i++) { if (geo_missed[i] == x) return; if (!geo_missed[i]) { geo_missed[i] = x; note = 150; return; } }
+    uint32_t x = 0x1000000 | geo_kind << 16 | op << 8 | index; for (int i = 0; i < 8; i++) { if (geo_missed[i] == x) return; if (!geo_missed[i]) { geo_missed[i] = x; geo_tell(x); return; } }
 }
 void geo_skipped(int index) { missed(0xff, index); }
 static uint32_t fill;
 static void box(int x, int y, int w, int h) { emit(0xf6000000 | (x + w - 1) << 14 | (y + h - 1) << 2); emit(x << 14 | y << 2); }
 static void noted(void) {
     static const uint16_t font[16] = { 0x7b6f, 0x2c97, 0x73e7, 0x73cf, 0x5bc9, 0x79cf, 0x79ef, 0x7249, 0x7bef, 0x7bcf, 0x7bed, 0x6bae, 0x7927, 0x6b6e, 0x79e7, 0x79e4 };
-    note--; uint32_t x = 0; for (int i = 0; i < 8 && geo_missed[i]; i++) x = geo_missed[i];
+    note--; const uint32_t x = newest;
     emit(0xe7000000); emit(0); emit(0xef300000); emit(0); emit(0xf7000000); emit(0x00010001); box(16, 16, 44, 14); emit(0xe7000000); emit(0); emit(0xf7000000); emit(0xffffffff);
     for (int d = 0; d < 5; d++) for (int i = 0; i < 15; i++) if (font[x >> (16 - 4*d) & 15] >> (14 - i) & 1) box(18 + d*8 + i%3*2, 18 + i/3*2, 2, 2);
     emit(0xe7000000); emit(0); emit(0xf7000000); emit(fill); emit(0xef000000 | (omh & 0xffffff)); emit(oml);

@@ -20,7 +20,7 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Picture | 640x480 over HDMI, with dithering and interlaced modes |
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
-| Other games | see the [compatibility chart](docs/COMPATIBILITY.md): 27 games tried, 23 of them played by hand without a fault found |
+| Other games | see the [compatibility chart](docs/COMPATIBILITY.md): 29 games tried, 25 of them played by hand without a fault found |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |
 | Menu, loading without a PC | by [EspressoTang](https://github.com/aquasock/EspressoTang)'s launcher, from its SD card |
 | Saves | EEPROM, SRAM and Flash, kept on that card, and all three saved and loaded again on the board; Flash needs the BL616 firmware of EspressoTang's log 75 or later; no Controller Pak |
@@ -85,13 +85,16 @@ EspressoTang's repository is not public yet, so for now others can build an imag
     ONLY=netlist bash study/ae350/build.sh
     ONLY=pnr bash study/ae350/build.sh 1 2 3 4 5 6 7 8
 
-Use a seed whose lines at the end show no negative slack. Of the last six, one of the two that were let finish did; of the eight before, five of seven. `fpga/sta.py` by hand is to be run as
+Use a seed whose lines at the end show no negative slack. Of the last six, one of the five that were let finish did, by 0.02 ns; of the eight before, five of seven. `fpga/sta.py` by hand is to be run as
 `build/study_ae350/t/fpga/sta.py`: the one in `fpga/` has an older image's clocks. Each image's DDR3
 settings are also compared with those of an image by Gowin's own tool, `build/ddr3_ctrl/vendor/impl/pnr/probe.fs` in
 TinyVCMI, which is not in its repository; without it a seed says "FAIL DDR3 settings", though its `n64.fs` is written.
 
+    # the DDR3's read delay eight taps lower than the training would set it, as the image in use has it; then gowin_pack as in fpga/n64/pnr.sh
+    python3 study/ae350/early.py build/study_ae350/pnr/s7/routed.json early.json 8
+
     # the core as EspressoTang loads it
-    ../EspressoTang/tools/core_file.py build/study_ae350/pnr/s7/n64.fs n64.core
+    ../EspressoTang/tools/core_file.py n64.fs n64.core
 
     # the game with the AE350's program behind it, and made to start here if its cartridge has not the usual lockout chip
     HLE=.../mupen64plus-rsp-hle/src bash study/ae350/rsp.sh GAME.z64 GAME_ae350.z64
@@ -109,14 +112,14 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
   ["1 Key"](https://tasvideos.org/7161S) by Tyler Kehne, MKDasher, sonicpacker, Snark, SilentSlayers,
   Gaehne D, Eru, ToT, Plush, sm64expert, dar gos, Superdavo0001, IsaacA and Dabs, from TASVideos.
 - `tools/boot_rom.py GAME.z64 OUT.z64` makes a game for the lockout chips 6103, 6105 and 6106 start on this console, which
-  knows only the 6102's: `boot/start.s` goes before the game's own boot code. `study/ae350/rsp.sh` does it by itself.
+  knows only the 6102's: `boot/start.s` goes before the game's own boot code, and `rsp.c` puts that back where it was before the game looks (Banjo-Tooie does). `study/ae350/rsp.sh` does it by itself.
 - `tools/launcher_file.py n64.program` makes the file with which [EspressoTang](https://github.com/aquasock/EspressoTang)'s `n64` prepares
   games on the board itself, from its launcher's N64 page
 - `tools/run_test.py --rom CART.z64 FILE.core TEXT` loads both through EspressoTang and keeps what
   the cartridge prints; `--save KIND:FILE` gives it a save and keeps what it wrote. `tools/play.py FILE.core CART.z64` plays with the PC's keyboard: arrows
   for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
 - `study/ae350/sim.sh` simulates the whole console, and `study/ae350/vi_test.sh` after it checks every pixel
-  of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same, also with little room for the RDP's list, `share_test.sh` that nothing is lost which the game writes beside the sound's in the same 32 bytes, `aside_test.sh` the same on the PC with random writes, and `threads_test.sh` the list of a stopped game's threads;
+  of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same, also with little room for the RDP's list, `share_test.sh` that nothing is lost which the game writes beside the sound's in the same 32 bytes, `aside_test.sh` the same on the PC with random writes, `threads_test.sh` the list of a stopped game's threads, `chip_test.sh` the 6105's answers and the cartridge's speed, `boot_test.sh` that a game finds its own boot code on the cartridge, and `mend_test.sh` that a word of the AE350's program or variables that came wrong from the DDR3 is fetched again, while real damage stops it;
   `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera, `near_test.sh` there what is too near to it, `light_test.sh` lights, reflections and matrices written over, `point_test.sh` Acclaim's and Conker's Bad Fur Day's lights that stand somewhere, `s2d_test.sh` the 2D program's backgrounds and sprites, against what the games' own programs make of them, `cmd_test.sh` commands that few games use, for eight games' programs, and `own_test.sh` that triangles made by a game itself come through whole; `study/cpu/check.sh` checks the CPU against an interpreter with
   random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound.
   `study/rdp/wii_test.sh` checks the controller's reader against a simulated controller and finds four wrong readers;
