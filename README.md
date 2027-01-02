@@ -20,19 +20,7 @@ an error in the CPU that moved Mario would most likely have ended it. The longes
 | Picture | 640x480 over HDMI, with dithering and interlaced modes |
 | Sound | 48 kHz stereo over HDMI |
 | Test programs | six of [PeterLemon's](https://github.com/PeterLemon/N64), as they are |
-| GoldenEye 007 | the American version's first mission, the Dam, played to its end |
-| Zelda: Ocarina of Time | the American version (Rev 2): its opening, Link's house and Kokiri Forest, played, with a file made, saved and loaded again |
-| Star Fox 64 | the American version (Rev 1), its first mission played by hand for ten minutes, at full speed with picture and sound |
-| Mario Kart 64 | the American version, some races played by hand, and 20 minutes of one by script; it used to freeze, which is mended |
-| Super Smash Bros. | the American version, its opening, title and menus, and a match of four played by hand; it froze once in a match of its own demonstration |
-| Banjo-Kazooie | the American version's (Rev 1) opening and its menu; it froze once at the title after buttons were pressed, likely by the fault that is mended in Mario Kart 64, and has not since |
-| Perfect Dark | half of its first mission played by hand |
-| Wave Race 64 | played by hand, and a race by script, with the American version (Rev 1) |
-| Star Wars: Shadows of the Empire | played by hand |
-| Yoshi's Story | played by hand |
-| Kirby 64 | played by hand |
-| Donkey Kong 64 | tried by the user, works well; in its intro Donkey Kong misses a vine, as on MiSTer |
-| Other games | **none has been tried** |
+| Other games | see the [compatibility chart](docs/COMPATIBILITY.md): 17 games tried, 14 of them played by hand without a fault found |
 | Controller | a Wii Classic Controller, as the first of the N64's; the other three ports are empty. `tools/play.py`, for the PC's keyboard, has not been tried |
 | Menu, loading without a PC | by [EspressoTang](https://github.com/aquasock/EspressoTang)'s launcher, from its SD card |
 | Saves | EEPROM, SRAM and Flash, to be kept on that card: EEPROM and SRAM were saved and loaded again on the board, Flash **has only been simulated**; no Controller Pak |
@@ -129,7 +117,7 @@ The FPGA's flash is not touched, and EspressoTang comes back by itself at the en
   for the stick, X and C for A and B, Z, Enter for start, Q to end. It has not been tried on the board.
 - `study/ae350/sim.sh` simulates the whole console, and `study/ae350/vi_test.sh` after it checks every pixel
   of pictures 320, 440 and 640 wide, and `yield_test.sh` that graphics interrupted for the sound still draw the same, also with little room for the RDP's list, `share_test.sh` that nothing is lost which the game writes beside the sound's in the same 32 bytes, `aside_test.sh` the same on the PC with random writes, and `threads_test.sh` the list of a stopped game's threads;
-  `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera, `near_test.sh` there what is too near to it, `light_test.sh` lights, reflections and matrices written over, `s2d_test.sh` the 2D program's backgrounds and sprites, against what the games' own programs make of them, `cmd_test.sh` commands that few games use, for eight games' programs, and `own_test.sh` that triangles made by a game itself come through whole; `study/cpu/check.sh` checks the CPU against an interpreter with
+  `study/rsp/fog_test.sh` checks the fog of ground that goes on behind the camera, `near_test.sh` there what is too near to it, `light_test.sh` lights, reflections and matrices written over, `point_test.sh` Acclaim's and Conker's Bad Fur Day's lights that stand somewhere, `s2d_test.sh` the 2D program's backgrounds and sprites, against what the games' own programs make of them, `cmd_test.sh` commands that few games use, for eight games' programs, and `own_test.sh` that triangles made by a game itself come through whole; `study/cpu/check.sh` checks the CPU against an interpreter with
   random programs; `study/rdp/pic_test.sh` and `snd_test.sh` check the picture and the sound.
   `study/rdp/wii_test.sh` checks the controller's reader against a simulated controller and finds four wrong readers;
   `study/ae350/pad_test.sh`, after `sim.sh`, has a cartridge ask the simulated console for it, and `save_test.sh` there has one

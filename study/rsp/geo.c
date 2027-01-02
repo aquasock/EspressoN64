@@ -4,7 +4,7 @@
 #include "geo.h"
 #include "s2d.h"
 #include <string.h>
-struct geo_count geo_n; int (*geo_program)(uint32_t text, uint32_t data); int geo_kind, geo_nolight, geo_near = 1, geo_byw, geo_early, geo_204, geo_106, geo_five; uint32_t geo_missed[8]; void (*geo_draw)(const float *, const float *, const float *);
+struct geo_count geo_n; int (*geo_program)(uint32_t text, uint32_t data); int geo_kind, geo_nolight, geo_near = 1, geo_byw, geo_early, geo_204, geo_106, geo_five, geo_points; uint32_t geo_missed[8]; void (*geo_draw)(const float *, const float *, const float *);
 #ifdef COUNT
 #define N(x) x
 #else
@@ -12,7 +12,7 @@ struct geo_count geo_n; int (*geo_program)(uint32_t text, uint32_t data); int ge
 #endif
 typedef struct { float x, y, z, w, sx, sy, sz, iw, s, t, r, g, b, a; uint32_t clip; } V;
 static V vb[80];
-static float P[4][4], M[16][4][4], C[4][4], vs[3], vt[3], ld[9][3], lc[9][3], ln[9][3], ts, tt, fm, fo;     // fm, fo: how fog goes with depth
+static float P[4][4], M[16][4][4], C[4][4], vs[3], vt[3], ld[16][3], lc[16][3], ln[16][3], ts, tt, fm, fo;     // fm, fo: how fog goes with depth
 static float look[2][3], ll[2][3];      // which ways a reflection's texture goes, S and T, and both in the model's space
 static int sp, dirty /* 1: C, 2: ln and ll */, nl, texon, tile; static const V *flat;      /* the header's level and tile; whose colour all of a triangle has */ static uint32_t seg[16], mode, omh, oml, colours; static float sc[4];
 static uint8_t *R; static uint32_t *o, *oe, *o0; uint32_t geo_image[4], *geo_mark = (uint32_t *)~(uintptr_t)3, *(*geo_send)(uint32_t *); void (*geo_poll)(uint32_t *);
@@ -63,6 +63,43 @@ static void update(void) {
 static inline void project(V *v) {
     float iw = 1.f / v->w; v->iw = iw; v->sx = vt[0] + v->x*iw*vs[0]; v->sy = vt[1] - v->y*iw*vs[1]; v->sz = vt[2] + v->z*iw*vs[2];
 }
+// lights that stand somewhere. Acclaim's (geo_points 1): eight, in the space of the corners on their way to the screen; what they give falls off
+// evenly with the sum of the three distances, and the alpha has it too. Conker's (2, and with normals 3): in that space moved and scaled by
+// bent's numbers, each corner's own colour times what all of them give it
+static struct { int x, y, z, reach, slope, c[4]; } lamp[8]; static int lamps;
+static struct { float x[4], reach; } spot[16]; static uint16_t bent[24]; static int8_t normal[256];
+static inline float whole(float f) { f = f < -32768 ? -32768 : f > 32767 ? 32767 : f; return (int)(f + 32768) - 32768; }      // as the RSP has it: the part before the point
+static void dark(void) {                                // as the programs start
+    static const uint16_t b[24] = { 0, 0, 0xffff, 0, 0, 0, 0xffff, 0, 0x9598, 0x7760, 0x028d, 0, 0x9598, 0x7760, 0x028d, 0, 0, 0, 0xc9, 0, 0, 0, 0xc9, 0 };
+    memset(lamp, 0, sizeof lamp); lamps = 0; memset(spot, 0, sizeof spot); memcpy(bent, b, sizeof b); memset(normal, 0, sizeof normal);
+}
+static void lamp_load(int i, uint32_t p) {
+    const uint32_t a = W(p), b = W(p+4), c = W(p+8), d = W(p+12); if ((unsigned)i > 7) return;
+    lamp[i].x = (int16_t)(a >> 16); lamp[i].y = (int16_t)a; lamp[i].z = (int16_t)(b >> 16); lamp[i].reach = (int16_t)c; lamp[i].slope = (int16_t)(d >> 16);
+    lamp[i].c[0] = b >> 8 & 255; lamp[i].c[1] = b & 255; lamp[i].c[2] = c >> 24; lamp[i].c[3] = c >> 16 & 255;
+    lamps &= ~(1 << i); if (lamp[i].reach > 0 && lamp[i].slope) lamps |= 1 << i;
+}
+static inline int far(int a, int b) { a -= b; if (a < 0) a = -a; return a > 32767 ? 32767 : a; }
+static void lamp_light(V *v) {
+    const int x = whole(v->x), y = whole(v->y), z = whole(v->z);
+    for (int i = 0; lamps >> i; i++) if (lamps >> i & 1) {
+        int d = far(x, lamp[i].x) + far(y, lamp[i].y) + far(z, lamp[i].z); if (d >= lamp[i].reach) continue;
+        float f = ((lamp[i].reach - d) * lamp[i].slope & 0xffff) * (1.f/65536); v->r += f*lamp[i].c[0]; v->g += f*lamp[i].c[1]; v->b += f*lamp[i].c[2]; v->a += f*lamp[i].c[3];
+    }
+    if (v->r > 255) v->r = 255; if (v->g > 255) v->g = 255; if (v->b > 255) v->b = 255; if (v->a > 255) v->a = 255;
+}
+static void spot_light(V *v, const float *n, float out[3]) {
+    float r = lc[nl][0], g = lc[nl][1], b = lc[nl][2], at[4]; int i = nl - 1;
+    const float c[4] = { v->x, v->y, v->z, v->w }; for (int k = 0; k < 4; k++) at[k] = bent[k] | bent[8+k] ? whole((whole(c[k] + (int16_t)bent[16+k]) + (c[k] - whole(c[k]))) * ((int16_t)bent[k] + bent[8+k]*(1.f/65536))) : 0;
+    if (geo_points == 3 && i >= 0) { float d = n[0]*ln[i][0] + n[1]*ln[i][1] + n[2]*ln[i][2]; if (d > 0 && d < 1) { r += d*lc[i][0]; g += d*lc[i][1]; b += d*lc[i][2]; } }      // the last one is far away, and without normals left out; over 1 it gives nothing, the program's own slip
+    while (--i >= 0) {
+        float q = 0, f; if (!spot[i].reach) continue; for (int k = 0; k < 4; k++) { float e = at[k] - spot[i].x[k]; q += e*e; }
+        f = spot[i].reach >= q ? 1 : spot[i].reach / q;
+        if (geo_points == 3 && mode & 0x400000) { float d = n[0]*ln[i][0] + n[1]*ln[i][1] + n[2]*ln[i][2]; if (d <= 0) continue; f *= d > 1 ? 1 : d; }
+        r += f*lc[i][0]; g += f*lc[i][1]; b += f*lc[i][2];
+    }
+    out[0] = r > 255.99f ? 255.99f : r; out[1] = g > 255.99f ? 255.99f : g; out[2] = b > 255.99f ? 255.99f : b;
+}
 static void vertices(uint32_t p, int n, int at) {
     if (dirty) update();
     const int light = geo_kind == 2 ? mode & 0x20000 : mode & 0x20000, gen = mode & 0x40000, fog = mode & 0x10000;
@@ -75,13 +112,20 @@ static void vertices(uint32_t p, int n, int at) {
         v->s = (int16_t)(t >> 16)*ts; v->t = (int16_t)t*tt; v->a = c & 255;
         if (light && !geo_nolight) {
             float nx = (int8_t)(c >> 24), ny = (int8_t)(c >> 16), nz = (int8_t)(c >> 8), r = lc[nl][0], g = lc[nl][1], bl = lc[nl][2]; N(geo_n.lit++);
-            for (int i = 0; i < nl; i++) { float d = nx*ln[i][0] + ny*ln[i][1] + nz*ln[i][2]; if (d > 0) { r += d*lc[i][0]; g += d*lc[i][1]; bl += d*lc[i][2]; } }
+            if (geo_points > 1) {
+                if (geo_points == 3) { nx = normal[2*(v - vb)]; ny = normal[2*(v - vb) + 1]; nz = (int8_t)b; }
+                r = c >> 24; g = c >> 16 & 255; bl = c >> 8 & 255; if (!(b & 0x8000)) { const float n[3] = { nx, ny, nz }; float f[3]; spot_light(v, n, f); r *= f[0]*(1.f/256); g *= f[1]*(1.f/256); bl *= f[2]*(1.f/256); }
+            } else for (int i = 0; i < nl; i++) { float d = nx*ln[i][0] + ny*ln[i][1] + nz*ln[i][2]; if (d > 0) { if (d > 1) d = 1; r += d*lc[i][0]; g += d*lc[i][1]; bl += d*lc[i][2]; } }
             v->r = r > 255 ? 255 : r; v->g = g > 255 ? 255 : g; v->b = bl > 255 ? 255 : bl;
-            if (gen && mode & 0x80000) {                     // the programs' own stand-in for an arc cosine, the older ones' another
-                float x = (nx*ll[0][0] + ny*ll[0][1] + nz*ll[0][2])*(127.f/256), y = (nx*ll[1][0] + ny*ll[1][1] + nz*ll[1][2])*(127.f/256), p = geo_kind == 2 ? .53769f : .68057f, q = geo_kind == 2 ? 1.84921f : 1.45350f;
-                x = .5f + (geo_204 ? .5f : x)*p + q*x*x*x; y = .5f + (geo_204 ? .5f : y)*p + q*y*y*y; v->s = (x < 0 ? 0 : x > 1 ? 1 : x)*32767*ts; v->t = (y < 0 ? 0 : y > 1 ? 1 : y)*32767*tt;
-            } else if (gen) { v->s = (16384 + (nx*ll[0][0] + ny*ll[0][1] + nz*ll[0][2])*16256)*ts; v->t = (16384 + (nx*ll[1][0] + ny*ll[1][1] + nz*ll[1][2])*16256)*tt; }     // 127/128 is the RSP's one
+            if (gen) {
+                float x = nx*ll[0][0] + ny*ll[0][1] + nz*ll[0][2], y = nx*ll[1][0] + ny*ll[1][1] + nz*ll[1][2]; x = x < -1 ? -1 : x > 1 ? 1 : x; y = y < -1 ? -1 : y > 1 ? 1 : y;
+                if (mode & 0x80000) {                        // the programs' own stand-in for an arc cosine, the older ones' another
+                    const float p = geo_kind == 2 ? .53769f : .68057f, q = geo_kind == 2 ? 1.84921f : 1.45350f; x *= 127.f/256; y *= 127.f/256;
+                    x = .5f + (geo_204 ? .5f : x)*p + q*x*x*x; y = .5f + (geo_204 ? .5f : y)*p + q*y*y*y; v->s = (x < 0 ? 0 : x > 1 ? 1 : x)*32767*ts; v->t = (y < 0 ? 0 : y > 1 ? 1 : y)*32767*tt;
+                } else { v->s = (16384 + x*16256)*ts; v->t = (16384 + y*16256)*tt; }     // 127/128 is the RSP's one
+            }
         } else { v->r = c >> 24; v->g = (c >> 16) & 255; v->b = (c >> 8) & 255; }
+        if (lamps && mode & 0x80) lamp_light(v);
         float w = v->w; v->clip = (v->x < -w) | (v->x > w) << 1 | (v->y < -w) << 2 | (v->y > w) << 3 | (w < .01f || geo_near && v->z < -w) << 4 | (v->z > w) << 5
             | (v->x < -2*w || v->x > 2*w || v->y < -2*w || v->y > 2*w) << 6;
         if (w >= .01f) project(v);
@@ -155,6 +199,9 @@ static inline int facing(const V *a, const V *b, const V *c) {
 }
 static const V *both;                                  // whose colour the two halves of a shape of four corners have
 static void tri(int i, int j, int k) {
+#ifdef SEEN
+    SEEN(i, j, k);
+#endif
     if ((unsigned)i > 79 || (unsigned)j > 79 || (unsigned)k > 79) return;
     const V *a = vb + i, *b = vb + j, *c = vb + k; N(geo_n.tri++); flat = mode & (geo_kind == 2 ? 0x200000 : 0x200) || geo_five && !geo_kind ? 0 : both ? both : a;
     if (a->clip & b->clip & c->clip & 0x3f) { N(geo_n.rejected++); return; }
@@ -171,12 +218,13 @@ static void viewport(uint32_t p) {
     vs[0] = (int16_t)(a >> 16)*.25f; vs[1] = (int16_t)a*.25f; vs[2] = (int16_t)(b >> 16)*32.f; vt[0] = (int16_t)(c >> 16)*.25f; vt[1] = (int16_t)c*.25f; vt[2] = (int16_t)(d >> 16)*32.f;
 }
 static void light(int i, uint32_t p) {
-    if ((unsigned)i > 8) return; uint32_t c = W(p), d = W(p+8);
+    if ((unsigned)i > 15) return; uint32_t c = W(p), d = W(p+8);
+    if (geo_points > 1) { uint32_t x = W(p+32), y = W(p+36); spot[i].x[0] = (int16_t)(x >> 16); spot[i].x[1] = (int16_t)x; spot[i].x[2] = (int16_t)(y >> 16); spot[i].x[3] = (int16_t)y; spot[i].reach = (W(p+12) >> 24)*2048; }
     lc[i][0] = c >> 24; lc[i][1] = (c >> 16) & 255; lc[i][2] = (c >> 8) & 255; ld[i][0] = (int8_t)(d >> 24); ld[i][1] = (int8_t)(d >> 16); ld[i][2] = (int8_t)(d >> 8); dirty |= 2;
 }
 // one light's colour, or the ambient one's behind them: the same word comes twice, 4 bytes apart
 static void colour(uint32_t at, uint32_t size, uint32_t c) {
-    uint32_t i = at / size; if (i > 8 || at % size) return; lc[i][0] = c >> 24; lc[i][1] = (c >> 16) & 255; lc[i][2] = (c >> 8) & 255;
+    uint32_t i = at / size; if (i > 15 || at % size) return; lc[i][0] = c >> 24; lc[i][1] = (c >> 16) & 255; lc[i][2] = (c >> 8) & 255;
 }
 static void lookat(int i, uint32_t p) { uint32_t d = W(p+8); look[i][0] = (int8_t)(d >> 24); look[i][1] = (int8_t)(d >> 16); look[i][2] = (int8_t)(d >> 8); dirty |= 2; }
 // two entries of the product of the matrices written over, their whole parts or, 32 bytes on, their fractions: it stays until the next matrix
@@ -237,7 +285,7 @@ static void sprite(uint32_t p) {
     int a = (two.m[2] ^ two.m[3]) < 0; if (two.m[3] < 0) a = 3 - a; if (q[a].sy >= q[3-a].sy) a = 3 - a; const int b = a == 0 || a == 3, d = 3 - b;
     setup(q+a, q+b, q+d); setup(q+3-a, q+b, q+d); mode = m; texon = x; tile = t;
 }
-static void program(uint32_t text, uint32_t data) { int k = geo_program ? geo_program(text, data) : -1; if (k < 0) { missed(0xff, 0); return; } geo_kind = k; mode = 0; nl = 1; dirty = 3; omh = 0x080cff; oml = 0; s2d_reset(&two); }      // what every program starts with
+static void program(uint32_t text, uint32_t data) { int k = geo_program ? geo_program(text, data) : -1; if (k < 0) { missed(0xff, 0); return; } geo_kind = k; mode = 0; nl = 1; dirty = 3; omh = 0x080cff; oml = 0; s2d_reset(&two); dark(); }      // what every program starts with
 // a triangle that the game has made itself, for the RDP as it is: a word with each RDPHALF_1 and RDPHALF_CONT, the last with
 // RDPHALF_2. GoldenEye draws its skies so. It goes out in one piece, and only if it is whole: the RDP would take what follows for its rest
 static uint32_t own[44]; static int owns;
@@ -249,13 +297,17 @@ static void own_word(uint32_t w, int last) {
 }
 unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
     uint32_t st[32], half = 0; int d = 0; R = rdram; o = o0 = out; oe = out + words; sp = 0; memset(seg, 0, sizeof seg); mode = 0; nl = 1; texon = 1; tile = 0; fm = fo = 0; ts = tt = 1.f/64; dirty = 3; sc[0] = sc[1] = 0; sc[2] = 320; sc[3] = 240; omh = oml = 0;
-    memset(vb, 0, sizeof vb); memset(look, 0, sizeof look); omh = 0x080cff; oml = 0; s2d_reset(&two); owns = 0; if (geo_kind != 2) look[0][1] = look[1][0] = 127;     // what the programs start with: the older ones have S go up and T sideways
+    memset(vb, 0, sizeof vb); memset(look, 0, sizeof look); omh = 0x080cff; oml = 0; s2d_reset(&two); dark(); owns = 0; if (geo_kind != 2) look[0][1] = look[1][0] = 127;     // what the programs start with: the older ones have S go up and T sideways
     unsigned left = 400000; pc &= 0x7fffff;
     while (left--) {
         if (o >= geo_mark) o = geo_send(o);
         if (geo_poll && !(left & 31)) geo_poll(o);
         uint32_t a = W(pc), b = W(pc+4), op = a >> 24; pc += 8; N(geo_n.cmd++);
         const int new = geo_kind == 2 || geo_kind == 4;
+        if (geo_kind >= 4 && op == 0xe4 && (W(pc) >> 24) == (new ? 4 : 0xb0)) {             // S2DEX's SELECT_DL, with a rectangle's number: a list that loads something, unless the game says it is there
+            const uint32_t m = W(pc + 4), to = (W(pc) & 0xffff) << 16 | (a & 0xffff); uint32_t* held = &two.held[a >> 18 & 3]; const int stay = W(pc) >> 16 & 1; pc += 8;
+            if ((*held & m) != b) { *held = (*held & ~m) | (b & m); if (!stay && d < 32) st[d++] = pc; pc = phys(to); } continue;
+        }
         if (op >= 0xe4 && op != 0xe6 && op != 0xe7 && op != 0xe8 && op != 0xe9 || op == 0xe2 || op == 0xe3) {     // the RDP's own
             if (new && (op == 0xe2 || op == 0xe3)) { int len = (a & 255) + 1; modes(op == 0xe3, 32 - ((a >> 8) & 255) - len, len, b); continue; }
             if (op == 0xe4 || op == 0xe5) { emit(a); emit(b); emit(W(pc+4)); emit(W(pc+12)); N(geo_n.rect++);
@@ -284,10 +336,6 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
             if (op == (new ? 11 : 0xb1)) { two.mode = b; continue; }
             if (op == (new ? 0xdc : 5) && ((a & 0xffff) == 0 || (a & 0xffff) == 2)) { s2d_matrix(&two, phys(b), !(a & 0xffff)); continue; }
             if (op == (new ? 0xdb : 0xbc) && (new ? a >> 16 & 255 : a & 255) == 8) { two.held[(new ? a : a >> 8) >> 2 & 3] = b; continue; }
-            if (op == 0xe4 && (W(pc) >> 24) == (new ? 4 : 0xb0)) {             // SELECT_DL: a list that loads something, unless the game says it is there
-                const uint32_t m = W(pc + 4), to = (W(pc) & 0xffff) << 16 | (a & 0xffff); uint32_t* held = &two.held[a >> 18 & 3]; const int stay = W(pc) >> 16 & 1; pc += 8;
-                if ((*held & m) != b) { *held = (*held & ~m) | (b & m); if (!stay && d < 32) st[d++] = pc; pc = phys(to); } continue;
-            }
             { int k = new ? (op >= 5 && op <= 8 ? op - 4 : op == 1 ? 11 : op == 2 ? 10 : op == 0xda ? 12 : 0) : op >= 0xc1 && op <= 0xc4 ? op - 0xc0 : op == 3 ? 11 : op == 4 ? 10 : op == 0xb2 ? 12 : 0;
               if (k) { uint32_t p = phys(b); if (k < 10) { s2d_load(&two, p); p += 24; if (k == 1) continue; } edges(); if (k % 8 == 2) sprite(p); else s2d_rect(&two, p, k % 8 == 4); continue; } }
             if (new ? op < 0xdb || op == 0xdc : op < 6 || op > 6 && op < 0xb8 || op == 0xbb || op == 0xbd || op >= 0xbe && op < 0xe0) { if (op && !(new ? op == 0xd9 : op >= 0xb5 && op < 0xc0)) missed(op, 0); continue; }      // it does nothing with the others' commands
@@ -303,12 +351,14 @@ unsigned geo_list(uint8_t *rdram, uint32_t pc, uint32_t *out, unsigned words) {
             case 0xd8: sp -= b / 64; if (sp < 0) sp = 0; dirty = 3; break;
             case 0xd9: mode = (mode & a & 0xffffff) | b; break;
             case 0xda: { int m = (a & 255) ^ 1; matrix(phys(b), m & 4, m & 2, m & 1); break; }
-            case 0xdb: { int i = (a >> 16) & 255; if (i == 6) seg[((a & 0xffff) >> 2) & 15] = b & 0xffffff; else if (i == 8) { fm = (int16_t)(b >> 16); fo = (int16_t)b; } else if (i == 2) { nl = b / 24; if (nl > 8) nl = 8; dirty |= 2; } else if (i == 10) colour(a & 0xffff, 24, b); else if (!i) insert(a & 0xffff, b); else if (i == 12) { if (!b) dirty |= 1; } else if (i != 4 && i != 14) missed(op, i); break; }
+            case 0xdb: { int i = (a >> 16) & 255; if (i == 6) seg[((a & 0xffff) >> 2) & 15] = b & 0xffffff; else if (i == 8) { fm = (int16_t)(b >> 16); fo = (int16_t)b; } else if (i == 2) { nl = b / (geo_points > 1 ? 48 : 24); if (nl > (geo_points > 1 ? 15 : 8)) nl = geo_points > 1 ? 15 : 8; dirty |= 2; } else if (i == 10) colour(a & 0xffff, geo_points > 1 ? 48 : 24, b); else if (i == 16 && geo_points > 1) { uint32_t k = (a & 0xffff) / 2; if (k < 23) { bent[k] = b >> 16; bent[k+1] = b; } } else if (!i) insert(a & 0xffff, b); else if (i == 12) { if (!b) dirty |= 1; } else if (i != 4 && i != 14) missed(op, i); break; }
             case 0xd5: if (dirty & 1) update(); break;       // the product now, for what is written over it
-            case 0xdc: if ((a & 255) == 8) viewport(phys(b)); else if ((a & 255) == 10) { int i = (int)((a >> 8 & 255)*8)/24; if (i < 2) lookat(i, phys(b)); else light(i - 2, phys(b)); } else if ((a & 255) == 14) ready(0, phys(b), 64); else missed(op, a & 255); break;
+            case 0xdc: if ((a & 255) == 8) viewport(phys(b)); else if ((a & 255) == 10) { int at = (a >> 8 & 255)*8, i = at / (geo_points > 1 ? 48 : 24);
+                if (geo_points == 1 && at >= 96) { uint32_t p = phys(b); for (int k = (a >> 19 & 31)*8 + 8; k > 0; k -= 16, at += 16, p += 16) { lamp_load((at - 96) / 16, p); if (at == 96) light(2, p); } } else if (i < 2) lookat(i, phys(b)); else light(i - 2, phys(b)); } else if ((a & 255) == 14 && geo_points > 1) { uint32_t p = phys(b), k = (a >> 8 & 255)*8; for (int m = (a >> 19 & 31) + 1; m-- && k < 249; k += 8, p += 8) for (int i = 0; i < 8; i++) normal[k + i] = W(p + i) >> (24 - 8*(i & 3)); } else if ((a & 255) == 14) ready(0, phys(b), 64); else missed(op, a & 255); break;
             case 0xde: if (!((a >> 16) & 1) && d < 32) st[d++] = pc; pc = phys(b); break;
             case 0xdf: if (!d) return o - o0; pc = st[--d]; break;
-            default: if (op >= 0x10 && op < 0x20) { uint64_t x = (uint64_t)a << 32 | b; for (int i = 0; i < 4; i++, x >>= 15) if (x & 0x7fff) tri(x & 31, x >> 5 & 31, x >> 10 & 31); } else missed(op, 0);
+            default: if (op >= 0x10 && op < 0x20 && geo_points > 1) {       // Conker's four triangles: the last one's third corner has its bits in both words
+                const uint32_t t[4] = { b >> 15 & 0x7fff, b & 0x7fff, a & 0x7fff, (a >> 18 & 0x3ff) << 5 | (a >> 15 & 7) << 2 | b >> 30 }; for (int i = 0; i < 4; i++) if (t[i]) tri(t[i] >> 10, t[i] >> 5 & 31, t[i] & 31); } else missed(op, 0);
         } else switch (op) {
             case 1: { int m = (a >> 16) & 255; matrix(phys(b), m & 1, m & 2, m & 4); break; }
             case 3: { int i = (a >> 16) & 255; if (i == 0x80) viewport(phys(b)); else if (i == 0x82 || i == 0x84) lookat(i == 0x82, phys(b)); else if (i >= 0x86 && i <= 0x94) light((i - 0x86) / 2, phys(b)); else if (i == 0x9e) ready(0, phys(b), 16); else if (i == 0x98 || i == 0x9a || i == 0x9c) ready((i - 0x96) * 8, phys(b), 16); else missed(op, i); break; }

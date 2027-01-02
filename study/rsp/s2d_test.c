@@ -113,6 +113,17 @@ static int differ(const struct cmd* a, const struct cmd* b) {
     if (a->op != b->op) return 1; if (a->op != 10) return memcmp(a->w, b->w, a->op == 0x29 ? 4 : 16);
     for (int i = 0; i < 3 && !a->thin; i++) { int ok = 0; for (int j = 0; j < 3; j++) { int near = 1; for (int k = 0; k < 4; k++) { float d = a->v[i][k] - b->v[j][k], may = k < 2 ? .3f : 16; if (d > may || d < -may) near = 0; } ok |= near; } if (!ok) return 1; } return 0;
 }
+// SELECT_DL and the status: eight parts a list, each passed over if the status says so, or gone on with for good; a fill colour in each says which were done
+static void make_choices(int k) {
+    uint32_t pc = 0x1000, seed = k * 977 + 5;
+    for (int i = 0; i < 8; i++) {
+        const uint32_t sub = 0x3000 + i * 0x40, mask = R(0, 2) ? 0xffffffff : R(0, 1) ? 0xff : 0xf0f0, flag = R(0, 2) * 0x11; const int id = R(0, 3), stay = i == 7 && R(0, 1);
+        M(sub) = 0xf7000000; M(sub + 4) = 0x1000 + i; M(sub + 8) = neu ? 0xdf000000 : 0xb8000000; M(sub + 12) = 0;
+        if (!R(0, 3)) { M(pc) = neu ? 0xdb080000 | id * 4 : 0xbc000008 | id * 4 << 8; M(pc + 4) = R(0, 2) * 0x11; pc += 8; }
+        M(pc) = 0xe4000000 | id * 4 << 16 | (sub & 0xffff); M(pc + 4) = flag & mask; M(pc + 8) = (neu ? 0x04000000 : 0xb0000000) | stay << 16 | sub >> 16; M(pc + 12) = mask; M(pc + 16) = 0xf7000000; M(pc + 20) = 0x2000 + i; pc += 24;
+    }
+    M(pc) = 0xe9000000; M(pc + 4) = 0; M(pc + 8) = neu ? 0xdf000000 : 0xb8000000; M(pc + 12) = 0;
+}
 int main(int c, char** v) {
     static uint32_t A[1 << 20], B[1 << 20], out[1 << 20]; int cases = 3000, bad = 0, none = 0; ram = mmap(0, 1 << 25, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); mprotect(ram, 1 << 24, PROT_READ | PROT_WRITE);
 #ifdef REAL
@@ -152,5 +163,18 @@ int main(int c, char** v) {
             sum = 0;
         }
     }
-    printf("%s  %d lists of sprites, %d wrong\n", bad ? "FAIL" : "PASS", cases, bad); return all | !!bad;
+    printf("%s  %d lists of sprites, %d wrong\n", bad ? "FAIL" : "PASS", cases, bad); all |= !!bad; bad = 0; sum = 0;
+    for (int k = 0; k < 400; k++) {
+        make_choices(k); int n = geo_list(ram, 0x1000, out, 1 << 20); uint32_t way = 0, theirs = 0; for (int i = 0; i < n; i += 2) if (out[i] >> 24 == 0xf7) way = way * 31 + out[i + 1];
+#ifdef REAL
+        real(0x1000); for (int i = 0; i < ng; i += 2) if (got[i] >> 24 == 0xf7) theirs = theirs * 31 + got[i + 1]; bad += way != theirs;
+#endif
+        sum = sum * 33 + way;
+    }
+#ifdef REAL
+    fprintf(stderr, "choices 0x%08x\n", sum);
+#else
+    bad = sum != want_choices;
+#endif
+    printf("%s  400 lists with parts that are passed over, %d wrong\n", bad ? "FAIL" : "PASS", bad); return all | !!bad;
 }

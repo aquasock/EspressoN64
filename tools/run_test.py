@@ -54,7 +54,7 @@ def main():
             rom = source.read()
         assert rom[:4] == bytes.fromhex("80371240"), "not a .z64"
         rom += bytes(-len(rom) % 8)
-        rom = b"N64R" + struct.pack("<II", len(rom), sum(rom)) + rom
+        rom = b"N64R" + struct.pack("<II", len(rom), sum(rom) & 0xffffffff) + rom
     kind, _, saved = args.save.partition(":")
     kind = int(kind)
     size = [0, 512, 2048, 32768, 98304, 131072][kind]
